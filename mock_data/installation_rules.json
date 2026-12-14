@@ -1,0 +1,171 @@
+{
+  "templates": {
+    "standard_quote": {
+      "name": "标准报价单模板",
+      "description": "标准零件报价单，包含价格明细和库存信息",
+      "sections": [
+        {
+          "name": "客户信息",
+          "fields": ["客户姓名", "客户ID", "联系方式", "客户等级", "报价日期"]
+        },
+        {
+          "name": "报价摘要",
+          "fields": ["零件总数", "总金额", "折扣金额", "最终金额", "库存状态"]
+        },
+        {
+          "name": "零件明细",
+          "fields": ["零件编号", "零件描述", "单价", "数量", "小计", "库存状态"]
+        },
+        {
+          "name": "折扣信息",
+          "fields": ["批量折扣", "客户等级折扣", "总折扣率", "是否超红线"]
+        },
+        {
+          "name": "安装信息",
+          "fields": ["安装前置条件", "建议安装工具", "预计安装时间", "技术要点"]
+        },
+        {
+          "name": "建议与提醒",
+          "fields": ["库存建议", "折扣建议", "安装建议", "后续步骤"]
+        }
+      ],
+      "footer": "本报价单有效期30天。如有疑问，请联系销售代表。",
+      "format": "markdown"
+    },
+    "follow_up_questions": {
+      "name": "追问话术模板",
+      "description": "参数缺失或置信度低时的追问话术",
+      "scenarios": [
+        {
+          "scenario": "missing_engine",
+          "description": "发动机参数缺失",
+          "questions": [
+            "请问您的车辆具体是什么发动机型号？",
+            "是原厂发动机还是改装过的？",
+            "发动机排量和型号是什么（例如：2.3T EcoBoost、5.0L V8）？"
+          ],
+          "suggestions": [
+            "发动机型号对排气系统、进气系统等零件的兼容性至关重要",
+            "不同发动机可能需要专用安装套件"
+          ]
+        },
+        {
+          "scenario": "low_confidence",
+          "description": "置信度过低",
+          "questions": [
+            "您能提供更详细的车辆信息吗？",
+            "这是原厂配置还是有过改装？",
+            "您之前是否安装过类似零件？"
+          ],
+          "suggestions": [
+            "由于信息不足，建议提供车辆VIN码或详细配置",
+            "可联系技术支持进行人工确认"
+          ]
+        },
+        {
+          "scenario": "non_standard_mod",
+          "description": "检测到非标改装",
+          "questions": [
+            "您的车辆做过哪些改装？",
+            "发动机是否更换过？",
+            "悬挂、刹车等系统是否改装过？"
+          ],
+          "suggestions": [
+            "非标改装件可能需要定制解决方案",
+            "建议提供改装商信息和改装清单"
+          ]
+        },
+        {
+          "scenario": "bulk_purchase",
+          "description": "批量采购",
+          "questions": [
+            "需要安装到多少辆车上？",
+            "是否有安装时间要求？",
+            "是否需要分批发货？"
+          ],
+          "suggestions": [
+            "批量采购可享受折扣，但需确认库存和交付时间",
+            "建议签订批量采购协议"
+          ]
+        }
+      ],
+      "format": "markdown"
+    },
+    "approval_work_order": {
+      "name": "审批工单模板",
+      "description": "超权限折扣或特殊情况的审批工单",
+      "sections": [
+        {
+          "name": "工单信息",
+          "fields": ["工单编号", "创建日期", "创建人", "紧急程度", "处理时限"]
+        },
+        {
+          "name": "申请内容",
+          "fields": ["客户信息", "申请折扣", "当前折扣", "红线差值", "申请理由"]
+        },
+        {
+          "name": "业务影响",
+          "fields": ["订单金额", "利润率影响", "客户价值", "战略意义"]
+        },
+        {
+          "name": "审批流程",
+          "fields": ["审批人", "审批意见", "审批日期", "最终折扣", "附加条件"]
+        },
+        {
+          "name": "跟踪信息",
+          "fields": ["处理状态", "最后更新", "备注"]
+        }
+      ],
+      "statuses": ["pending", "approved", "rejected", "needs_revision"],
+      "format": "markdown"
+    },
+    "technician_work_order": {
+      "name": "技师工单模板",
+      "description": "安装技师使用的详细工单",
+      "sections": [
+        {
+          "name": "工单概览",
+          "fields": ["工单编号", "客户姓名", "车辆信息", "安装地址", "预约时间"]
+        },
+        {
+          "name": "零件清单",
+          "fields": ["零件编号", "零件名称", "数量", "检查状态", "备注"]
+        },
+        {
+          "name": "安装步骤",
+          "fields": ["步骤序号", "步骤描述", "预计时间", "所需工具", "注意事项"]
+        },
+        {
+          "name": "安全要求",
+          "fields": ["个人防护装备", "安全警示", "应急措施", "资质要求"]
+        },
+        {
+          "name": "质量检查",
+          "fields": ["检查项目", "检查标准", "检查结果", "检查人", "检查时间"]
+        },
+        {
+          "name": "客户确认",
+          "fields": ["客户签字", "签字日期", "满意度", "反馈意见"]
+        }
+      ],
+      "format": "markdown"
+    }
+  },
+  "formatting_rules": {
+    "currency": {
+      "symbol": "$",
+      "decimal_places": 2,
+      "thousands_separator": ","
+    },
+    "date": {
+      "format": "YYYY-MM-DD",
+      "timezone": "UTC+8"
+    },
+    "highlighting": {
+      "warning": "⚠️",
+      "success": "✅",
+      "error": "❌",
+      "info": "ℹ️"
+    }
+  }
+}

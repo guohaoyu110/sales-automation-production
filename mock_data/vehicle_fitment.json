@@ -1,0 +1,127 @@
+{
+  "toyota": {
+    "fj40": {
+      "name": "Toyota Land Cruiser FJ40",
+      "years": [1975, 1976, 1977, 1978],
+      "compatible_parts": {
+        "body_panels": {
+          "part_number": "BP-FJ40-78",
+          "description": "钢制车身面板，1975-1978年通用",
+          "confidence": 0.95,
+          "notes": "原厂规格，直接安装",
+          "installation_prerequisites": []
+        },
+        "suspension": {
+          "part_number": "SUS-FJ40-HD",
+          "description": "重型悬挂套件",
+          "confidence": 0.90,
+          "notes": "适合越野使用",
+          "installation_prerequisites": ["可能需要加长刹车油管"]
+        }
+      }
+    }
+  },
+  "ford": {
+    "mustang": {
+      "name": "Ford Mustang",
+      "years": [2020, 2021, 2022, 2023],
+      "engine_variants": {
+        "2.3t_ecoboost": {
+          "engine_code": "2.3T EcoBoost",
+          "compatible_parts": {
+            "exhaust": {
+              "part_number": "EX-MUSTANG-23",
+              "description": "全段排气系统，2.3T EcoBoost专用",
+              "confidence": 0.98,
+              "notes": "高性能不锈钢",
+              "installation_prerequisites": ["需要专业安装工具"]
+            }
+          }
+        },
+        "5.0l_v8": {
+          "engine_code": "5.0L V8",
+          "compatible_parts": {
+            "exhaust": {
+              "part_number": "EX-MUSTANG-50",
+              "description": "全段排气系统，5.0L V8专用",
+              "confidence": 0.98,
+              "notes": "V8专用，接口不同",
+              "installation_prerequisites": ["需要专业安装工具"]
+            }
+          }
+        }
+      }
+    }
+  },
+  "jeep": {
+    "wrangler_yj": {
+      "name": "Jeep Wrangler YJ",
+      "years": [1995, 1996, 1997],
+      "compatible_parts": {
+        "suspension": {
+          "part_number": "SUS-WRANGLER-HD",
+          "description": "重型悬挂套件，Jeep Wrangler YJ专用",
+          "confidence": 0.92,
+          "notes": "4寸升高套件",
+          "installation_prerequisites": [
+            "必须加长刹车油管",
+            "需要调整传动轴角度",
+            "建议更换加长控制臂"
+          ],
+          "recommended_accessories": [
+            {"part_number": "BL-EXT-YJ-4IN", "required": true, "reason": "升高4寸后原厂刹车油管长度不足，必须加长"},
+            {"part_number": "DS-CV-YJ-4IN", "required": true, "reason": "升高后传动轴角度变大，需更换双万向节传动轴校正角度"},
+            {"part_number": "CA-EXT-YJ", "required": false, "reason": "建议更换加长控制臂，保持操控稳定"}
+          ]
+        },
+        "brake": {
+          "part_number": "BRAKE-WRANGLER-YJ",
+          "description": "前后盘式刹车改装套件，Jeep Wrangler YJ专用",
+          "confidence": 0.90,
+          "notes": "鼓刹改盘刹，含卡钳、刹车盘、刹车片",
+          "installation_prerequisites": [
+            "需要使用DOT4高性能刹车油"
+          ]
+        }
+      }
+    }
+  },
+  "chevy": {
+    "k10": {
+      "name": "Chevrolet K10 Pickup",
+      "years": [1976, 1977, 1978],
+      "compatible_parts": {
+        "brake": {
+          "part_number": "BRAKE-K10-FULL",
+          "description": "全车刹车改装套件",
+          "confidence": 0.88,
+          "notes": "包含刹车盘、卡钳、刹车片",
+          "installation_prerequisites": [
+            "需要高性能刹车油",
+            "建议使用刹车排气工具"
+          ]
+        },
+        "suspension": {
+          "part_number": "SUS-K10-4INCH",
+          "description": "4寸升高套件",
+          "confidence": 0.85,
+          "notes": "4寸车身升高",
+          "installation_prerequisites": [
+            "必须同步升级刹车系统",
+            "需要加长传动轴",
+            "建议更换加长减震器"
+          ]
+        }
+      }
+    }
+  },
+  "known_non_standard_mods": [
+    {
+      "make": "toyota",
+      "model": "fj60",
+      "original_engine": "2F",
+      "common_swaps": ["LS3 V8", "1UZ-FE", "1HD-FTE"],
+      "notes": "Land Cruiser FJ60常见发动机换装，标准件可能不兼容"
+    }
+  ]
+}

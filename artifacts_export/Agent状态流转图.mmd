@@ -1,0 +1,44 @@
+graph TD
+    Start[🚀 开始处理] --> PE
+    
+    subgraph "阶段1: 参数处理"
+        PE[🔍 参数提取节点<br/>提取车辆参数] --> PCC[📋 参数完整性检查<br/>检查缺失字段]
+        PCC --> Decision1{条件路由}
+    end
+    
+    subgraph "阶段2: 业务查询"
+        CH[👤 客户历史查询<br/>查询客户等级] --> KQ[🔎 知识查询节点<br/>查询零件兼容性]
+        KQ --> CC[📊 置信度检查<br/>评估匹配质量]
+        CC --> Decision2{条件路由}
+    end
+    
+    subgraph "阶段3: 商务处理"
+        IC[📦 库存与价格检查<br/>计算阶梯价格] --> DC[💰 折扣红线检查<br/>评估折扣风险]
+        DC --> Decision3{条件路由}
+    end
+    
+    subgraph "阶段4: 输出生成"
+        FO[📝 最终输出节点<br/>生成业务文档] --> End[🎉 处理完成]
+    end
+    
+    subgraph "路由决策分支"
+        Decision1 -->|ASK_FOLLOWUP<br/>参数缺失| FO
+        Decision1 -->|NORMAL_QUOTE<br/>参数完整| CH
+        
+        Decision2 -->|TECH_REVIEW<br/>置信度过低| FO
+        Decision2 -->|NORMAL_QUOTE<br/>置信度合格| IC
+        
+        Decision3 -->|HUMAN_APPROVAL<br/>折扣超限| FO
+        Decision3 -->|NORMAL_QUOTE<br/>折扣合格| FO
+    end
+    
+    %% 样式定义
+    classDef startend fill:#e1f5fe,stroke:#01579b,stroke-width:2px
+    classDef process fill:#f3e5f5,stroke:#4a148c,stroke-width:1px
+    classDef decision fill:#fff3e0,stroke:#e65100,stroke-width:2px
+    classDef output fill:#e8f5e8,stroke:#1b5e20,stroke-width:1px
+    
+    class Start,End startend
+    class PE,PCC,CH,KQ,CC,IC,DC process
+    class Decision1,Decision2,Decision3 decision
+    class FO output

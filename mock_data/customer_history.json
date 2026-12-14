@@ -1,0 +1,310 @@
+{
+  "customers": {
+    "B204": {
+      "customer_id": "B204",
+      "name": "Apex Off-Road",
+      "email": "purchasing@apex-offroad.com",
+      "phone": "+1-555-0204",
+      "loyalty_tier": "vip",
+      "join_date": "2019-05-08",
+      "total_spent": 12880.0,
+      "order_count": 9,
+      "average_order_value": 1431.11,
+      "last_order_date": "2026-12-08",
+      "preferred_parts": [
+        "BP-FJ40-78",
+        "SUS-FJ40-HD"
+      ],
+      "orders": [
+        {
+          "order_id": "ord_20261208_204",
+          "date": "2026-12-08",
+          "status": "shipped",
+          "total_amount": 2043.47,
+          "items": [
+            {
+              "part_number": "BP-FJ40-78",
+              "quantity": 3,
+              "unit_price": 260.99,
+              "total": 782.97
+            },
+            {
+              "part_number": "SUS-FJ40-HD",
+              "quantity": 1,
+              "unit_price": 1169.99,
+              "total": 1169.99
+            }
+          ],
+          "shipping_status": "in_transit",
+          "carrier": "UPS",
+          "tracking_number": "1Z9X4E270312345678",
+          "estimated_delivery": "2026-12-15",
+          "actual_delivery": null,
+          "notes": "FJ40修复项目第二批"
+        },
+        {
+          "order_id": "ord_20261015_204",
+          "date": "2026-10-15",
+          "status": "delivered",
+          "total_amount": 1350.0,
+          "items": [
+            {
+              "part_number": "BP-FJ40-78",
+              "quantity": 5,
+              "unit_price": 270.0,
+              "total": 1350.0
+            }
+          ],
+          "shipping_status": "delivered",
+          "carrier": "UPS",
+          "tracking_number": "1Z9X4E270398765432",
+          "estimated_delivery": "2026-10-26",
+          "actual_delivery": "2026-10-24",
+          "notes": "FJ40修复项目第一批"
+        }
+      ],
+      "shipping_addresses": [
+        {
+          "address_id": "addr_204",
+          "type": "primary",
+          "street": "2040 Desert Trail Rd",
+          "city": "Las Vegas",
+          "state": "NV",
+          "zip_code": "89101",
+          "country": "USA",
+          "is_default": true
+        }
+      ],
+      "preferences": {
+        "contact_method": "email",
+        "newsletter_opt_in": true,
+        "marketing_opt_in": true,
+        "preferred_payment": "wire_transfer"
+      }
+    },
+    "cust_001": {
+      "customer_id": "cust_001",
+      "name": "John Smith",
+      "email": "john.smith@example.com",
+      "phone": "+1-555-0101",
+      "loyalty_tier": "vip",
+      "join_date": "2020-03-15",
+      "total_spent": 18950.0,
+      "order_count": 23,
+      "average_order_value": 824.35,
+      "last_order_date": "2024-01-20",
+      "preferred_parts": [
+        "BP-FJ40-78",
+        "SUS-FJ40-HD"
+      ],
+      "orders": [
+        {
+          "order_id": "ord_20240120_001",
+          "date": "2024-01-20",
+          "status": "delivered",
+          "total_amount": 1599.99,
+          "items": [
+            {
+              "part_number": "SUS-FJ40-HD",
+              "quantity": 1,
+              "unit_price": 1299.99,
+              "total": 1299.99
+            },
+            {
+              "part_number": "BP-FJ40-78",
+              "quantity": 1,
+              "unit_price": 289.99,
+              "total": 289.99
+            },
+            {
+              "part_number": "INSTALL-KIT-FJ40",
+              "quantity": 1,
+              "unit_price": 10.01,
+              "total": 10.01
+            }
+          ],
+          "shipping_status": "delivered",
+          "estimated_delivery": "2024-02-10",
+          "actual_delivery": "2024-02-08",
+          "notes": "客户满意，安装顺利"
+        },
+        {
+          "order_id": "ord_20231015_002",
+          "date": "2023-10-15",
+          "status": "delivered",
+          "total_amount": 899.99,
+          "items": [
+            {
+              "part_number": "EX-MUSTANG-23",
+              "quantity": 1,
+              "unit_price": 899.99,
+              "total": 899.99
+            }
+          ],
+          "shipping_status": "delivered",
+          "estimated_delivery": "2023-11-05",
+          "actual_delivery": "2023-11-03",
+          "notes": "排气系统安装，性能提升明显"
+        }
+      ],
+      "shipping_addresses": [
+        {
+          "address_id": "addr_001",
+          "type": "primary",
+          "street": "123 Main St",
+          "city": "Los Angeles",
+          "state": "CA",
+          "zip_code": "90001",
+          "country": "USA",
+          "is_default": true
+        }
+      ],
+      "preferences": {
+        "contact_method": "email",
+        "newsletter_opt_in": true,
+        "marketing_opt_in": false,
+        "preferred_payment": "credit_card"
+      }
+    },
+    "cust_002": {
+      "customer_id": "cust_002",
+      "name": "Robert Johnson",
+      "email": "robert.j@example.com",
+      "phone": "+1-555-0102",
+      "loyalty_tier": "regular",
+      "join_date": "2022-06-10",
+      "total_spent": 4500.0,
+      "order_count": 5,
+      "average_order_value": 900.0,
+      "last_order_date": "2024-02-05",
+      "preferred_parts": [
+        "SUS-WRANGLER-HD"
+      ],
+      "orders": [
+        {
+          "order_id": "ord_20240205_001",
+          "date": "2024-02-05",
+          "status": "shipped",
+          "total_amount": 1599.99,
+          "items": [
+            {
+              "part_number": "SUS-WRANGLER-HD",
+              "quantity": 1,
+              "unit_price": 1599.99,
+              "total": 1599.99
+            }
+          ],
+          "shipping_status": "in_transit",
+          "estimated_delivery": "2024-02-25",
+          "actual_delivery": null,
+          "notes": "Jeep升高套件，客户期待中"
+        },
+        {
+          "order_id": "ord_20231120_002",
+          "date": "2023-11-20",
+          "status": "delivered",
+          "total_amount": 1299.99,
+          "items": [
+            {
+              "part_number": "SUS-FJ40-HD",
+              "quantity": 1,
+              "unit_price": 1299.99,
+              "total": 1299.99
+            }
+          ],
+          "shipping_status": "delivered",
+          "estimated_delivery": "2023-12-10",
+          "actual_delivery": "2023-12-08",
+          "notes": "Toyota悬挂升级"
+        }
+      ],
+      "shipping_addresses": [
+        {
+          "address_id": "addr_002",
+          "type": "primary",
+          "street": "456 Oak Ave",
+          "city": "Phoenix",
+          "state": "AZ",
+          "zip_code": "85001",
+          "country": "USA",
+          "is_default": true
+        }
+      ],
+      "preferences": {
+        "contact_method": "phone",
+        "newsletter_opt_in": false,
+        "marketing_opt_in": true,
+        "preferred_payment": "paypal"
+      }
+    },
+    "cust_003": {
+      "customer_id": "cust_003",
+      "name": "Michael Chen",
+      "email": "michael.chen@example.com",
+      "phone": "+1-555-0103",
+      "loyalty_tier": "new",
+      "join_date": "2024-01-25",
+      "total_spent": 599.99,
+      "order_count": 1,
+      "average_order_value": 599.99,
+      "last_order_date": "2024-01-25",
+      "preferred_parts": [
+        "BRAKE-K10-FULL"
+      ],
+      "orders": [
+        {
+          "order_id": "ord_20240125_001",
+          "date": "2024-01-25",
+          "status": "processing",
+          "total_amount": 599.99,
+          "items": [
+            {
+              "part_number": "BRAKE-K10-FULL",
+              "quantity": 1,
+              "unit_price": 599.99,
+              "total": 599.99
+            }
+          ],
+          "shipping_status": "pending",
+          "estimated_delivery": "2024-02-25",
+          "actual_delivery": null,
+          "notes": "新客户，Chevy刹车套件"
+        }
+      ],
+      "shipping_addresses": [
+        {
+          "address_id": "addr_003",
+          "type": "primary",
+          "street": "789 Pine Rd",
+          "city": "Seattle",
+          "state": "WA",
+          "zip_code": "98101",
+          "country": "USA",
+          "is_default": true
+        }
+      ],
+      "preferences": {
+        "contact_method": "email",
+        "newsletter_opt_in": true,
+        "marketing_opt_in": true,
+        "preferred_payment": "credit_card"
+      }
+    }
+  },
+  "order_statuses": [
+    "processing",
+    "shipped",
+    "delivered",
+    "cancelled"
+  ],
+  "shipping_statuses": [
+    "pending",
+    "in_transit",
+    "delivered",
+    "returned"
+  ],
+  "loyalty_upgrade_thresholds": {
+    "new_to_regular": 2000.0,
+    "regular_to_vip": 10000.0
+  }
+}

@@ -1,0 +1,29 @@
+# Runtime dependencies for Sales Automation Agent PoC (used by Streamlit Cloud)
+# Python 3.11. Versions match the local venv that runs the demo.
+# Dev tools (pytest, black, ruff, pre-commit) are in requirements-dev.txt.
+
+# Agent framework
+# langchain itself is NOT needed: the code only uses langgraph, and langchain==0.1.0
+# conflicts with langgraph 0.0.38 (they need incompatible langsmith versions).
+langgraph==0.0.38
+langchain-core==0.1.53
+langsmith==0.1.147
+pydantic==2.5.0
+
+# Web interface
+streamlit==1.28.0
+# streamlit 1.28 requires numpy<2. pyarrow must be pinned to a version built for numpy 1.x,
+# otherwise pip picks the newest pyarrow, which fails at import with "pyarrow requires NumPy 2.0".
+numpy==1.26.4
+pyarrow==15.0.2
+pandas==2.2.3
+
+# LLM calls go to the DeepSeek OpenAI-compatible API through httpx
+httpx==0.25.0
+requests==2.31.0
+python-dotenv==1.0.0
+
+# PDF export of quotes and work orders (Chinese text uses the built-in STSong-Light CID font)
+reportlab==4.2.5
+# reportlab pulls in chardet; requests 2.31 only supports chardet < 6
+chardet==5.2.0
