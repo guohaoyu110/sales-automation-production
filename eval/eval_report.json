@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-13 10:59",
+  "generated_at": "2026-12-14 21:36",
   "total": 12,
   "route_correct": 12,
   "route_accuracy": 1.0,
   "schema_ok": 12,
   "schema_success_rate": 1.0,
-  "avg_seconds": 1.3916666666666668,
-  "max_seconds": 2.5,
-  "llm_cases": 9,
+  "avg_seconds": 0.4466666666666667,
+  "max_seconds": 0.77,
+  "llm_cases": 12,
   "targets": {
     "route_accuracy": 0.9,
     "schema_success_rate": 1.0,
@@ -26,7 +26,7 @@
       "extraction": "LLM",
       "params": "toyota/fj40/1978/-/body_panels/x2",
       "confidence": 0.95,
-      "seconds": 2.5
+      "seconds": 0.4
     },
     {
       "id": 2,
@@ -40,7 +40,7 @@
       "extraction": "LLM",
       "params": "ford/mustang/2021/2.3T EcoBoost/exhaust/x1",
       "confidence": 0.98,
-      "seconds": 1.02
+      "seconds": 0.56
     },
     {
       "id": 3,
@@ -54,7 +54,7 @@
       "extraction": "LLM",
       "params": "toyota/fj40/1978/-/body_panels/x2",
       "confidence": 0.95,
-      "seconds": 1.21
+      "seconds": 0.36
     },
     {
       "id": 4,
@@ -68,7 +68,7 @@
       "extraction": "LLM",
       "params": "ford/mustang/2021/-/exhaust/x1",
       "confidence": 1.0,
-      "seconds": 1.78
+      "seconds": 0.39
     },
     {
       "id": 5,
@@ -79,10 +79,10 @@
       "actual": "ask_followup",
       "route_correct": true,
       "schema_ok": true,
-      "extraction": "规则兜底",
+      "extraction": "LLM",
       "params": "unknown/unknown/2000/-/body_panels/x1",
       "confidence": 1.0,
-      "seconds": 1.62
+      "seconds": 0.39
     },
     {
       "id": 6,
@@ -93,10 +93,10 @@
       "actual": "ask_followup",
       "route_correct": true,
       "schema_ok": true,
-      "extraction": "规则兜底",
+      "extraction": "LLM",
       "params": "unknown/unknown/2000/-/unknown/x1",
       "confidence": 1.0,
-      "seconds": 1.31
+      "seconds": 0.43
     },
     {
       "id": 7,
@@ -110,7 +110,7 @@
       "extraction": "LLM",
       "params": "toyota/fj40/1978/-/body_panels/x12",
       "confidence": 0.95,
-      "seconds": 0.93
+      "seconds": 0.4
     },
     {
       "id": 8,
@@ -124,7 +124,7 @@
       "extraction": "LLM",
       "params": "toyota/fj40/1978/-/body_panels/x20",
       "confidence": 0.95,
-      "seconds": 0.96
+      "seconds": 0.41
     },
     {
       "id": 9,
@@ -138,7 +138,7 @@
       "extraction": "LLM",
       "params": "toyota/land_cruiser_fj60/1985/LS3 V8/radiator/x1",
       "confidence": 0.0,
-      "seconds": 1.38
+      "seconds": 0.77
     },
     {
       "id": 10,
@@ -152,7 +152,7 @@
       "extraction": "LLM",
       "params": "dodge/charger/1972/-/body_panels/x1",
       "confidence": 0.0,
-      "seconds": 1.73
+      "seconds": 0.33
     },
     {
       "id": 11,
@@ -166,7 +166,7 @@
       "extraction": "LLM",
       "params": "jeep/wrangler_yj/1995/-/brake+suspension/x1",
       "confidence": 0.9,
-      "seconds": 1.14
+      "seconds": 0.54
     },
     {
       "id": 12,
@@ -177,10 +177,10 @@
       "actual": "normal_quote",
       "route_correct": true,
       "schema_ok": true,
-      "extraction": "规则兜底",
+      "extraction": "LLM",
       "params": "unknown/unknown/2000/-/unknown/x1",
       "confidence": 1.0,
-      "seconds": 1.12
+      "seconds": 0.38
     }
   ]
 }

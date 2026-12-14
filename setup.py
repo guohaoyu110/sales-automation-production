@@ -9,12 +9,12 @@ with open("requirements.txt", "r", encoding="utf-8") as fh:
 setup(
     name="sales-automation-agent",
     version="0.1.0",
-    author="Your Name",
+    author="郭浩宇",
     author_email="guohaoyu110@gmail.com",
     description="PoC: Sales Automation Agent for Automotive Parts",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/guohaoyu110/sales-automation-agent",
+    url="https://github.com/guohaoyu110/sales-automation-production",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
     classifiers=[

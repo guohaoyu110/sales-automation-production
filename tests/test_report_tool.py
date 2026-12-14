@@ -83,7 +83,6 @@ def test_standard_quote_scenario():
     assert "# 标准报价单" in content, "应该包含标准报价单标题"
     assert "John Smith" in content, "应该包含客户姓名"
     
-    return True
 
 
 def test_follow_up_questions_scenario():
@@ -130,7 +129,6 @@ def test_follow_up_questions_scenario():
     assert "需要确认的问题" in content, "应该包含问题部分"
     assert len(content.split('\n')) > 20, "报告内容应该足够详细"
     
-    return True
 
 
 def test_approval_work_order_scenario():
@@ -203,7 +201,6 @@ def test_approval_work_order_scenario():
     assert "申请折扣" in content, "应该包含申请折扣信息"
     assert "审批流程" in content, "应该包含审批流程部分"
     
-    return True
 
 
 def test_technician_work_order_scenario():
@@ -253,7 +250,6 @@ def test_technician_work_order_scenario():
     assert "技师安装工单" in content, "应该包含技师工单标题"
     assert "工单概览" in content, "应该包含工单概览部分"
     
-    return True
 
 
 def test_invalid_report_type_scenario():
@@ -287,7 +283,6 @@ def test_invalid_report_type_scenario():
     # 注意：这里错误信息是"输入参数验证失败"，因为验证在execute之前就失败了
     assert result.error_message is not None, "应该有错误信息"
     
-    return True
 
 
 def test_formatting_features_scenario():
@@ -342,7 +337,6 @@ def test_formatting_features_scenario():
     # 断言
     assert result.success, "工具执行应该成功"
     
-    return True
 
 
 def test_tool_metrics():
@@ -359,7 +353,7 @@ def test_tool_metrics():
     print(f"   平均执行时间: {metrics.get('avg_execution_time_ms', 0):.2f}ms")
     print(f"   错误次数: {metrics.get('error_count', 0)}")
     
-    return metrics.get('call_count', 0) > 0
+    assert metrics.get('call_count', 0) > 0, '工具指标中应记录到调用次数'
 
 
 def main():

@@ -1,43 +1,79 @@
-# Sales Automation Agent PoC
+# 销售询盘自动化系统
 
-PoC概念验证项目：汽车改装零件销售业务自动化Agent系统
+面向汽车改装零件销售的询盘处理系统。买家发来一条询盘，系统提取车型和需求，完成适配查询、库存与价格计算、折扣检查，生成可以直接发给买家的报价单。信息不全、适配拿不准、折扣超过权限时，系统停下来交给对应的人（买家、销售经理、技师），人给出结论后，系统继续完成报价。
 
-## 项目概述
-基于LangGraph的状态机Agent，实现6个核心销售场景的自动化处理：
-1. 标准零件适配与常规报价
-2. 关键适配参数缺失处理
-3. 批量采购与超权限折扣审批
-4. 非标改装件兼容性查询
-5. 多SKU组合与安装前置条件检查
-6. 老客户历史订单复购处理
+## 项目定位
 
-## 快速开始
-1. 安装依赖（使用项目内 `venv/`，需 Python 3.10+）：`venv/bin/python -m pip install -r requirements.txt`
-2. 运行测试：`venv/bin/python -m pytest tests/ -v`
-3. 启动界面：`venv/bin/python -m streamlit run app.py`
-4. 运行回归测试：`venv/bin/python eval_mock.py`
+这是一个接近生产架构的参考实现，包含有状态的工作流、人工审批和复核闭环、执行追踪、离线评测和文档导出。
 
-## 运行测试
+与生产系统的差距：
 
-知识库查询工具测试（`test_knowledge_tool.py`）使用项目内的 `venv/bin/python` 运行，依赖版本与 `requirements.txt` 一致：
+- 数据为模拟 JSON，未接入真实 ERP、CRM。
+- 没有登录和角色权限。
+- 审批和复核记录只保存在当前会话中，没有落库。
+- 离线评测集为 12 条询盘，由项目作者编写。
+- 界面为中文，报价单没有英文版。
 
-- 解释器：`venv/bin/python`（Python 3.10+，Pydantic 2.5.0，来自 `requirements.txt`）
-- 脚本测试（在项目根目录执行）：`venv/bin/python test_knowledge_tool.py`
-- pytest 测试：`venv/bin/python -m pytest test_knowledge_tool.py -v`
-- 通过时退出码为 0；任一断言失败时退出码为非零。
+## 业务场景
 
-## 技术栈
-- Python 3.10+
-- LangGraph 0.0.38 (状态机编排)
-- Pydantic 2.5.0 (数据验证，v2 API)
-- Streamlit 1.28.0 (演示界面)
-- LangChain 0.1.0 + DeepSeek HTTP API（httpx 0.25.0）(LLM集成)
-- 版本以 requirements.txt 为准
+| 场景 | 示例 | 系统处理 |
+|---|---|---|
+| 1 标准报价 | 丰田 FJ40 车身面板，1978 年，2 套 | 完整流程，生成报价单 |
+| 2 参数缺失 | 只说"想买车身面板" | 不报价，生成追问单 |
+| 3 折扣超权限 | 20 套，并要求再让 8% | 总折扣超过 15% 红线，转销售经理审批 |
+| 4 非标改装 | 已换装 LS3 V8 的 FJ60，问标准散热器能否安装 | 适配置信度低于 70%，转技师复核 |
+| 5 多件组合 | 刹车改装套件加 4 寸升高套件 | 按安装规则自动加入必配件，写明前置条件 |
+| 6 老客户复购 | 老客户按上次订单再订，并查询物流 | 按历史订单报价，附上一单物流状态 |
 
-## 项目结构
-见design.md文档
+## 运行
 
-## 验证指标
-- 路由准确率：≥90%
-- 解析成功率：100%
-- 平均处理耗时：<10秒
+```bash
+python3.11 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env          # 填入 OPENAI_API_KEY（本项目使用 DeepSeek 的 OpenAI 兼容接口）
+streamlit run app.py          # 启动界面
+pytest                        # 运行工具测试（不调用大模型）
+python eval_agent.py          # 运行 12 条离线评测（调用大模型，结果写入 eval/eval_report.json）
+```
+
+没有配置 API Key 时，参数提取会退回关键词规则，其余流程不变。
+
+## 设计
+
+**工作流。** 系统用 LangGraph 搭建，共 10 个节点：8 个自动节点和 2 个人工节点（经理审批、技师复核）。每一步往哪走由规则决定，每次执行都记录节点和结果，界面上的节点流转图由这些记录生成。
+
+**大模型的使用。** 只有第一个节点"参数提取"调用大模型，每条询盘调用一次，返回结构化的车型、年份、零件、数量等字段，并经过 Pydantic 校验。以下内容不交给大模型：
+
+- 客户编号、额外折扣要求、复购意图、一条询盘中的多个零件：用规则从原文识别。
+- 是否齐全、是否转追问：用规则判断。
+- 置信度、价格、折扣、是否转人工：用规则计算。
+- 报价单和各类工单：用模板生成，金额来自前面的节点。
+
+**数据工具。** 四个工具分别封装客户历史、库存与价格、适配知识库、报告生成。数据来自 `mock_data/` 下的 JSON 文件，文件修改后下次调用自动重新加载。
+
+**人工节点。** 经理审批提供三个选项：批准买家期望价、按红线价还价、维持系统价。技师复核提供四种结论。人工结论提交后，系统按结论继续执行。
+
+## 目录
+
+```
+app.py                      Streamlit 界面
+src/agent/graph.py          LangGraph 工作流（10 个节点）
+src/agent/inquiry_rules.py  规则识别：客户编号、折扣、复购、多零件
+src/agent/llm_service.py    大模型参数提取，失败时退回规则
+src/agent/human_review.py   经理审批与技师复核的处理逻辑
+src/agent/professional_output.py  报价单、追问单、工单、审批单模板
+src/agent/output_display.py 业务输出展示、复制与下载
+src/agent/visualization.py  节点流转图、执行指标
+src/agent/pdf_export.py     业务文档导出 PDF
+src/tools/                  四个数据工具（客户、库存价格、适配、报告）
+mock_data/                  模拟数据
+eval_agent.py               离线评测脚本
+tests/                      工具测试
+```
+
+## 已知局限
+
+- 置信度的系数（年份不符 ×0.7、发动机不符 ×0.5、非标改装 ×0.3）是人工设定的，尚未用历史数据校准。
+- 评测集样本少，且由作者自己编写，不代表真实询盘的分布。
+- 报价中的价格、库存、客户数据都是模拟的，不能直接用于真实交易。

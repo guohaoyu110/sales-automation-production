@@ -129,6 +129,10 @@ class LLMService:
             
             # 合并默认值和提取的值
             result = {**defaults, **data}
+            # 模型对未提到的字段常返回 null，统一成 "unknown"，与缺失字段的判断保持一致
+            for key in ("make", "model", "part_type"):
+                if result.get(key) is None:
+                    result[key] = "unknown"
             
             # 确保类型正确
             result["year"] = int(result["year"])

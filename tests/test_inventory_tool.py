@@ -41,7 +41,6 @@ def test_bulk_purchase_scenario():
     assert price_calc.get("total_discount_rate", 0) > 0.09, "批量折扣率应该大于9%"
     assert not price_calc.get("exceeds_margin_redline"), "标准批量折扣不应超过红线"
     
-    return True
 
 
 def test_tiered_pricing_scenario():
@@ -78,7 +77,6 @@ def test_tiered_pricing_scenario():
     vip_multiplier = result_vip.data.get("price_calculation", {}).get("loyalty_multiplier", 1.0)
     assert vip_multiplier == 0.9, "VIP客户折扣乘数应该是0.9"
     
-    return True
 
 
 def test_margin_redline_scenario():
@@ -108,7 +106,6 @@ def test_margin_redline_scenario():
     assert price_calc.get("exceeds_margin_redline"), "折扣应该超过业务红线"
     assert len(result.data.get("warnings", [])) > 0, "应该有超红线警告"
     
-    return True
 
 
 def test_inventory_check_scenario():
@@ -153,7 +150,6 @@ def test_inventory_check_scenario():
     assert result2.data.get("inventory_check", {}).get("can_fulfill"), "低库存仍可满足需求"
     assert not result3.data.get("inventory_check", {}).get("can_fulfill"), "缺货无法满足需求"
     
-    return True
 
 
 def test_invalid_input_scenario():
@@ -193,7 +189,6 @@ def test_invalid_input_scenario():
     assert not result2.success, "无效数量应该失败"
     assert not result3.success, "无效客户等级应该失败"
     
-    return True
 
 
 def test_tool_metrics():
@@ -210,7 +205,7 @@ def test_tool_metrics():
     print(f"   平均执行时间: {metrics.get('avg_execution_time_ms', 0):.2f}ms")
     print(f"   错误次数: {metrics.get('error_count', 0)}")
     
-    return metrics.get('call_count', 0) > 0
+    assert metrics.get('call_count', 0) > 0, '工具指标中应记录到调用次数'
 
 
 def main():

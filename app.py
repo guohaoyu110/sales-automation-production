@@ -1,126 +1,36 @@
 """
-Streamlit主界面 - 汽车改装零件销售业务自动化Agent系统（修复版）
+销售询盘自动化 Streamlit 界面。
 
-修复set_page_config()必须是第一个Streamlit命令的问题。
+左侧选择业务场景或输入询盘，中间显示节点流转和评测报告，右侧显示业务输出
+（报价单、追问单、技师工单、审批单），人工审批和技师复核也在右侧完成。
 """
 
-import streamlit as st
-import time
 import json
-from datetime import datetime
-import sys
 import os
+import sys
+import time
+from datetime import datetime
 
-# 设置页面配置 - 必须是第一个Streamlit命令
+import streamlit as st
+
 st.set_page_config(
     page_title="销售自动化Agent演示",
     page_icon="🚗",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# --- 路径处理（在set_page_config之后）---
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = current_dir
-
-# 添加项目路径
-paths_to_add = [
-    project_root,
-    os.path.join(project_root, 'src'),
-    os.path.join(project_root, 'src/agent'),
-]
-
-for path in paths_to_add:
-    if os.path.exists(path) and path not in sys.path:
-        sys.path.insert(0, path)
-
-# 现在可以显示信息了
-with st.container():
-    st.write(f"🌐 **项目根目录**: `{project_root}`")
-    st.write(f"📁 **Python路径配置完成**")
-
-# --- 增强的模块导入 ---
-AGENT_AVAILABLE = False
-import_error_details = []
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 try:
-    # 1. 首先尝试导入langgraph
-    import langgraph
-    st.success(f"✅ **langgraph导入成功** (版本: {getattr(langgraph, '__version__', 'unknown')})")
-except ImportError as e:
-    import_error_details.append(f"❌ langgraph导入失败: {str(e)}")
-    st.error(f"""
-    ### 🚨 关键依赖缺失: langgraph
-    
-    错误: `{str(e)}`
-    
-    **解决方案**:
-    1. **激活虚拟环境**: `source venv/bin/activate`
-    2. **安装依赖**: `pip install -r requirements.txt`
-    3. **检查安装**: `pip show langgraph`
-    """)
-    
-    # 显示诊断命令
-    with st.expander("🔧 诊断命令", expanded=True):
-        st.code(f"""
-cd {project_root}
-source venv/bin/activate
-pip install langgraph==0.0.38
-python -c "import langgraph; print('langgraph导入成功')"
-""", language="bash")
-    
-    st.stop()
-
-# 2. 尝试导入项目模块
-modules_to_import = [
-    ("src.agent.graph", "process_inquiry"),
-    ("src.agent.visualization", "get_visualizer"),
-    ("src.agent.output_display", "get_display"),
-    ("src.agent.state", "RouteDecision"),
-]
-
-imported_modules = {}
-
-for module_path, module_name in modules_to_import:
-    try:
-        # 尝试不同导入方式
-        import_stmt = f"from {module_path} import {module_name}"
-        exec(import_stmt)
-        imported_modules[module_name] = eval(module_name)
-        st.success(f"✅ **{module_path}** 导入成功")
-    except ImportError as e:
-        import_error_details.append(f"❌ {module_path} 导入失败: {str(e)}")
-        st.warning(f"⚠️  {module_path} 导入失败: `{str(e)[:100]}`")
-
-# 检查是否所有必需模块都已导入
-required_modules = ["process_inquiry"]
-missing_modules = [m for m in required_modules if m not in imported_modules]
-
-if not missing_modules:
-    AGENT_AVAILABLE = True
-    process_inquiry = imported_modules["process_inquiry"]
-    get_visualizer = imported_modules.get("get_visualizer", lambda: None)
-    get_display = imported_modules.get("get_display", lambda: None)
-    RouteDecision = imported_modules.get("RouteDecision", type("RouteDecision", (), {
-        "NORMAL_QUOTE": "NORMAL_QUOTE",
-        "ASK_FOLLOWUP": "ASK_FOLLOWUP", 
-        "TECH_REVIEW": "TECH_REVIEW",
-        "HUMAN_APPROVAL": "HUMAN_APPROVAL"
-    }))
-    
-    st.success("🎉 **Agent系统准备就绪**")
-else:
-    st.error(f"""
-    ### ❌ Agent系统初始化失败
-    
-    缺失模块: `{missing_modules}`
-    
-    **请检查**:
-    1. 虚拟环境是否激活
-    2. 项目文件结构是否正确
-    3. Python路径配置
-    """)
-    
+    from src.agent.graph import process_inquiry
+    from src.agent.output_display import get_display
+    from src.agent.state import RouteDecision
+    from src.agent.visualization import get_visualizer
+except ImportError as exc:
+    st.error(f"依赖缺失，请先执行 `pip install -r requirements.txt`。详细信息：{exc}")
     st.stop()
 
 # 定义6个核心业务场景的测试用例
@@ -214,7 +124,7 @@ def run_demo_complete_inquiry(scenario_key):
         return True
     return False
 
-EVAL_REPORT_PATH = os.path.join(project_root, "eval", "eval_report.json")
+EVAL_REPORT_PATH = os.path.join(PROJECT_ROOT, "eval", "eval_report.json")
 
 def show_eval_report():
     """侧边栏：离线评测报告（由 eval_agent.py 真实运行Agent生成）"""
@@ -256,7 +166,7 @@ with st.sidebar:
         if st.button(
             scenario_key,
             key=f"btn_{scenario_key}",
-            disabled=not AGENT_AVAILABLE or st.session_state.is_processing,
+            disabled=st.session_state.is_processing,
             help=scenario_info["description"]
         ):
             run_scenario(scenario_key, scenario_info["inquiry"])
@@ -265,7 +175,7 @@ with st.sidebar:
     st.header("🔍 自定义测试")
     custom_inquiry = st.text_area("输入您的询盘:", placeholder="例如：丰田FJ40的车身面板，1978年的，要2套", height=100)
     
-    if st.button("运行自定义测试", disabled=not AGENT_AVAILABLE or st.session_state.is_processing):
+    if st.button("运行自定义测试", disabled=st.session_state.is_processing):
         if custom_inquiry.strip():
             run_scenario("自定义测试", custom_inquiry.strip())
         else:
@@ -276,13 +186,7 @@ with st.sidebar:
     st.markdown("---")
     st.header("⚙️ 系统控制")
     
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("🔄 清除历史", on_click=clear_history):
-            pass
-    with col2:
-        if st.button("ℹ️ 系统信息"):
-            st.info(f"Agent状态: {'✅ 可用' if AGENT_AVAILABLE else '❌ 不可用'}")
+    st.button("🔄 清除历史", on_click=clear_history)
     
     # 演示控制
     st.markdown("---")
@@ -418,17 +322,4 @@ else:
 
 # 页脚
 st.markdown("---")
-st.caption(f"🚗 汽车改装零件销售自动化 | 🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} | Agent状态: {'✅ 正常' if AGENT_AVAILABLE else '❌ 异常'}")
-
-# 如果Agent不可用，显示诊断工具
-if not AGENT_AVAILABLE:
-    st.markdown("---")
-    st.header("🔧 诊断与修复工具")
-    
-    with st.expander("运行诊断脚本", expanded=True):
-        st.code(f"""
-cd {project_root}
-source venv/bin/activate
-python -c "import langgraph; print('langgraph: OK')"
-python -c "from src.agent.graph import process_inquiry; print('graph module: OK')"
-""", language="bash")
+st.caption(f"🚗 汽车改装零件销售自动化 | 🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")

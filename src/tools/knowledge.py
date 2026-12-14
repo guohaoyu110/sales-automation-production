@@ -92,7 +92,7 @@ class KnowledgeTool(BaseTool):
     
     def _check_non_standard_mod(self, vehicle: VehicleParams) -> Dict[str, Any]:
         """检查是否涉及非标准改装"""
-        inquiry_lower = vehicle.json().lower()
+        inquiry_lower = vehicle.model_dump_json().lower()
         
         # 检查常见非标改装关键词
         # 注意：不能用单独的 "conversion"，否则 "brake_conversion"（标准刹车改装套件）会被误判为非标改装

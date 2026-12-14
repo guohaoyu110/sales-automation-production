@@ -39,7 +39,6 @@ def test_vip_customer_scenario():
     loyalty_check = result.data.get("loyalty_upgrade_check", {})
     assert loyalty_check.get("eligible_for_upgrade") or loyalty_check.get("current_tier") == "vip", "VIP客户应该已升级或符合升级条件"
     
-    return True
 
 
 def test_regular_customer_scenario():
@@ -74,7 +73,6 @@ def test_regular_customer_scenario():
     # 检查物流状态
     assert shipping_status.get("has_active_shipments"), "常规客户应该有活跃物流"
     
-    return True
 
 
 def test_new_customer_scenario():
@@ -105,7 +103,6 @@ def test_new_customer_scenario():
     order_status_counts = result.data.get("order_summary", {}).get("order_status_counts", {})
     assert "processing" in order_status_counts, "应该有processing状态的订单"
     
-    return True
 
 
 def test_shipping_status_scenario():
@@ -141,7 +138,6 @@ def test_shipping_status_scenario():
         print(f"   交付性能: 按时率 {delivery_performance.get('on_time_rate', 0)*100:.1f}%")
         assert delivery_performance.get("total_delivered", 0) > 0, "应该有已交付的订单"
     
-    return True
 
 
 def test_invalid_customer_scenario():
@@ -161,7 +157,6 @@ def test_invalid_customer_scenario():
     assert len(result.data.get("warnings", [])) > 0, "应该有警告信息"
     assert "未找到客户ID" in result.data.get("recommendations", [""])[0], "建议应包含未找到客户的提示"
     
-    return True
 
 
 def test_preferences_and_recommendations_scenario():
@@ -197,7 +192,6 @@ def test_preferences_and_recommendations_scenario():
             elif loyalty_tier == "new":
                 assert any("新客户" in rec for rec in recommendations), "新客户建议应提及新客户"
     
-    return True
 
 
 def test_tool_metrics():
@@ -214,7 +208,7 @@ def test_tool_metrics():
     print(f"   平均执行时间: {metrics.get('avg_execution_time_ms', 0):.2f}ms")
     print(f"   错误次数: {metrics.get('error_count', 0)}")
     
-    return metrics.get('call_count', 0) > 0
+    assert metrics.get('call_count', 0) > 0, '工具指标中应记录到调用次数'
 
 
 def main():
