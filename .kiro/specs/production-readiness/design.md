@@ -42,7 +42,6 @@ eval/cases.jsonl    评测集
 | D7 | 测试业务 API 使用 FastAPI 实现，数据来自 MySQL；prod 数据源使用同一份 OpenAPI 契约，只是地址不同 | 测试环境与生产接口的切换只改配置，并可以用同一套契约测试验证 | 直接连接 MySQL 的工具 |
 | D8 | 手册检索使用 TF-IDF | 手册只有少量文档，不需要向量数据库 | 向量数据库 |
 | D9 | MySQL 是事实来源；Redis 只存追问会话，有过期时间 | Redis 数据可能丢失，业务记录不能丢 | Redis 保存运行状态 |
-| D10 | 英文输出使用与中文相同的数据结构，只替换模板 | 保证金额、编号、结构一致，便于完整性检查 | 让模型翻译报价单 |
 
 ## Architecture
 
@@ -191,7 +190,7 @@ tracer.failure(node="agent_model", error_type="TimeoutError", message="...")
 
 ### InquiryService
 
-- `submit(text, lang)`：路由 → 执行 → 保存状态与追踪。路由为追问时写入 Redis 会话。
+- `submit(text)`：路由 → 执行 → 保存状态与追踪。路由为追问时写入 Redis 会话。
 - `reply(run_id, text)`：读取会话，合并文本，调用 `submit`，新运行的 `parent_run_id` 指向原运行。
 - `manager_review`、`technician_review`：加载快照，调用 `human_review` 中已有的函数，保存人工记录与新快照。
 - `close_takeover(task_id, handler, note)`：关闭接管任务。
@@ -202,7 +201,7 @@ tracer.failure(node="agent_model", error_type="TimeoutError", message="...")
 
 ```
 runs
-  id CHAR(36) PK, parent_run_id CHAR(36) NULL, inquiry_text TEXT, lang VARCHAR(4)
+  id CHAR(36) PK, parent_run_id CHAR(36) NULL, inquiry_text TEXT
   task_type VARCHAR(32), mode VARCHAR(16), route VARCHAR(32)
   status VARCHAR(20)     running | completed | degraded | waiting_review | waiting_takeover | failed
   error TEXT NULL, total_ms INT, total_prompt_tokens INT, total_completion_tokens INT
@@ -263,7 +262,6 @@ modifications    id PK, make, model, original_engine, common_swaps JSON, notes
 - `tool_results: list[ToolResult]`
 - `agent_output: dict | None`
 - `status`、`failure`
-- `lang`
 
 `serialize_state` 与 `deserialize_state` 负责把 `VehicleParams` 和 Pydantic 模型转换为 JSON 类型，其余字段直接保存。
 
@@ -366,8 +364,9 @@ modifications    id PK, make, model, original_engine, common_swaps JSON, notes
 - **契约测试**：同一组断言在 MockDataSource 与 HttpDataSource（business_api）上运行。
 - **接口测试**（TestClient）：提交、追问、审批、复核、接管、鉴权、输入校验、503、410、401、422。
 - **后端等价测试**：同一组询盘分别在 local 与 mcp 下运行，比较路由与金额。
-- **英文模板测试**：中英文输出的金额、编号、必需字段一致。
 - **评测**（真实模型）：`python -m src.evaluation.runner`，两种后端各一次，报告写入 `eval/reports/`。
+- **样本数量**：每类任务 10 条，以覆盖该类的主要分支为准。例如折扣审批类分别包含刚好超过红线、刚好等于红线、明显超过红线的情况；非标改装类包含关键词识别、已知改装记录、低置信度三种情况。样本数量不追求更多。
+- **评测样本的限制**：60 条样本由项目作者编写，全部为合成数据。它用于检验路由分支、工具选择和任务完成的逻辑是否正确，不用于估计真实询盘中各类任务的占比或系统的真实表现。报告必须注明这一点。
 - **压力测试**：`python -m src.loadtest.run`，两种模式各一次，报告写入 `loadtest/reports/`。
 - **容器验证**：`docker compose up` 后访问 /health，提交示例询盘，在容器内运行评测。
 - 所有阶段结束时 pytest 必须全部通过且没有警告。
@@ -398,11 +397,10 @@ modifications    id PK, make, model, original_engine, common_swaps JSON, notes
 | 5 追踪与 LangSmith | 2–3 |
 | 6 持久化与 API（Redis、接管任务） | 5–7 |
 | 7 MCP 服务与后端切换 | 3–4 |
-| 8 中英文输出 | 2–3 |
 | 9 评测集与评测脚本 | 4–5 |
 | 10 压力测试 | 1 |
 | 11 Docker 与端到端验证 | 2–3 |
 | 12 文档与收尾 | 1–2 |
-| **合计** | **36–51** |
+| **合计** | **34–48** |
 
-估计假设每个工作包都完成验收，模型与 LangSmith 账号可以正常使用，且不包括数据清洗和大规模数据处理。
+估计假设每个工作包都完成验收，模型与 LangSmith 账号可以正常使用，且不包括英文输出、数据清洗和大规模数据处理。
