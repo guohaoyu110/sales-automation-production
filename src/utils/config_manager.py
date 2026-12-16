@@ -21,7 +21,7 @@ class LLMConfig(BaseModel):
     base_url: str = Field("https://api.openai.com/v1", description="API基础URL")
     model: str = Field("gpt-4", description="模型名称")
     temperature: float = Field(0.1, ge=0.0, le=2.0, description="温度参数")
-    max_tokens: int = Field(1000, ge=1, le=4000, description="最大token数")
+    max_tokens: int = Field(2000, ge=1, le=4000, description="最大token数（completion）")
     
     @classmethod
     def from_env(cls) -> "LLMConfig":
@@ -33,7 +33,7 @@ class LLMConfig(BaseModel):
             base_url=os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1"),
             model=os.getenv("OPENAI_MODEL", "gpt-4"),
             temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
-            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "1000"))
+            max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000"))
         )
 
 
