@@ -7,6 +7,8 @@
 from datetime import datetime, timedelta
 from typing import Dict, Any, List
 from src.agent.state import AgentState, VehicleParams, RouteDecision
+from src.routing.router import TaskType
+from src.utils.config_manager import get_config
 
 
 TIER_DISPLAY = {"new": "新客户", "regular": "老客户", "vip": "VIP客户"}
@@ -38,6 +40,20 @@ DEFAULT_CHECKLIST = [
 ]
 
 BLANK = "＿＿＿＿＿＿＿＿"
+
+
+def review_reason_text(confidence: float, threshold: float, forced: bool) -> str:
+    """Why a technician review was opened, built from the configured threshold (task 4.14).
+
+    "低于阈值" is written only when the confidence is below the threshold. A review forced by the
+    non-standard classification is named as such, and the confidence is then stated against the threshold.
+    """
+    confidence_text = f"匹配置信度 **{confidence:.0%}**"
+    if confidence < threshold:
+        text = f"{confidence_text}，低于 {threshold:.0%} 阈值"
+    else:
+        text = f"{confidence_text}（阈值 {threshold:.0%}）"
+    return f"非标改装，按规则需技师复核；{text}" if forced else text
 
 
 def _money(value: float) -> str:
@@ -338,6 +354,8 @@ class ProfessionalOutputGenerator:
         params = state["extracted_params"]
         now = datetime.now()
         confidence = state.get("confidence_score", 0.0)
+        threshold = get_config().business.confidence_threshold
+        forced = state.get("task_type") == TaskType.NONSTANDARD_REVIEW.value
         results = state.get("knowledge_results") or []
         customer = state.get("customer_history") or {}
         part_types = state.get("part_types") or [params.part_type]
@@ -380,9 +398,13 @@ class ProfessionalOutputGenerator:
         ]
         result_rows = "".join(
             f"| {PART_TYPE_DISPLAY.get(r['part_type'], r['part_type'])} | {r['part_number'] or '无兼容记录'} | "
-            f"{r['confidence']:.0%} | {'低于阈值，转人工复核' if r['confidence'] < 0.7 else '合格'} |\n"
+            f"{r['confidence']:.0%} | {'低于阈值，转人工复核' if r['confidence'] < threshold else '合格'} |\n"
             for r in results
-        ) or f"| {part_names} | 无兼容记录 | {confidence:.0%} | 低于阈值，转人工复核 |\n"
+        ) or (
+            f"| {part_names} | 无兼容记录 | {confidence:.0%} | "
+            f"{'低于阈值，转人工复核' if confidence < threshold else '转人工复核'} |\n"
+        )
+        reason = review_reason_text(confidence, threshold, forced)
         
         checklist = []
         for part_type in part_types:
@@ -399,7 +421,7 @@ class ProfessionalOutputGenerator:
 |---|---|---|---|---|
 | TR-{now.strftime('%Y%m%d-%H%M')} | {now.strftime('%Y-%m-%d %H:%M')} | 高 | 4小时内出结论 | 待技师复核 |
 
-> **复核原因**：知识库没有该改装车辆的兼容记录，匹配置信度 **{confidence:.0%}**，低于 70% 阈值。技师确认前，**不得向客户承诺"可直接安装"**。
+> **复核原因**：{reason}。技师确认前，**不得向客户承诺"可直接安装"**。
 
 #### 一、车辆信息
 {table(vehicle_rows)}
@@ -411,7 +433,7 @@ class ProfessionalOutputGenerator:
 | 零件类别 | 匹配结果 | 置信度 | 判定 |
 |---|---|---:|---|
 {result_rows}
-判定规则：知识库匹配置信度低于 70% 时，系统不做自动兼容性承诺，转资深技师复核。
+判定规则：匹配置信度低于 {threshold:.0%} 阈值时，系统不做自动兼容性承诺，转资深技师复核；非标改装一律转资深技师复核。
 
 #### 五、复核检查项（技师填写）
 | 序号 | 检查项 | 结果 | 备注 |

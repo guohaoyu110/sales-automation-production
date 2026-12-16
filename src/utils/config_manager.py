@@ -8,6 +8,8 @@ from typing import Optional
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
+from src.utils.key_config import apply_streamlit_secrets
+
 # 加载环境变量
 load_dotenv()
 
@@ -23,7 +25,8 @@ class LLMConfig(BaseModel):
     
     @classmethod
     def from_env(cls) -> "LLMConfig":
-        """从环境变量创建配置"""
+        """从环境变量创建配置。环境变量优先，未设置时读取 Streamlit secrets（见 key_config）"""
+        apply_streamlit_secrets()
         return cls(
             provider=os.getenv("LLM_PROVIDER", "openai"),
             api_key=os.getenv("OPENAI_API_KEY", ""),

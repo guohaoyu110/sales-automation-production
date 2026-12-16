@@ -5,10 +5,71 @@ LLM服务模块
 
 import json
 import os
-from typing import Dict, Any, Optional, List
+from dataclasses import dataclass
+from typing import Dict, Any, Optional, List, Tuple
 import httpx
 from pydantic import BaseModel, Field
+from src.tracing.redact import scrub_error
 from src.utils.config_manager import get_config
+from src.utils.key_config import MissingApiKeyError, has_api_key
+
+# Text fields that the model may return as a string or as a list. Each one gets string methods downstream.
+TEXT_FIELDS = ("make", "model", "part_type", "engine")
+
+
+@dataclass(frozen=True)
+class ExtractionFailure:
+    """Why LLM extraction failed. message has the configured API key value removed."""
+
+    error_type: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ExtractionOutcome:
+    """Extracted parameters and how they were produced.
+
+    mode is "llm" when the model answered, and "rule" when the rule-based fallback produced the params.
+    failure is set only when the fallback ran because the LLM call failed.
+    field_issues lists fields whose model value had no usable string. Those fields are missing in params,
+    and the LLM params are still used (no fallback). Each issue is recorded in the trace (task 4.13).
+    """
+
+    params: Dict[str, Any]
+    mode: str
+    failure: Optional[ExtractionFailure] = None
+    field_issues: Tuple[ExtractionFailure, ...] = ()
+
+
+def _root_error_type(error: BaseException) -> str:
+    """Type name of the error that started the chain. An error wrapped as Exception reports the cause, e.g. ConnectError."""
+    cause = error.__cause__ if error.__cause__ is not None else error.__context__
+    return type(cause if cause is not None else error).__name__
+
+
+def _text_field(name: str, value: Any) -> Tuple[Optional[str], Optional[ExtractionFailure]]:
+    """Normalize one model output field that must be a string. Returns (value, field issue).
+
+    - str, or None: returned unchanged.
+    - list: the first item that is a non-empty string, stripped (rule chosen in task 4.15). Joining all items
+      would build values such as "body_panels suspension" that match no part type.
+    - empty list: None, with no issue. The model gave no value.
+    - list with no string item: None, with a field issue that the caller records.
+    - any other type: ValueError. The reply is unusable, so the caller falls back to rules as before.
+    """
+    if value is None or isinstance(value, str):
+        return value, None
+    if isinstance(value, list):
+        if not value:
+            return None, None
+        first = next((item.strip() for item in value if isinstance(item, str) and item.strip()), None)
+        if first is not None:
+            return first, None
+        return None, ExtractionFailure(
+            error_type="FieldTypeError",
+            message=f"{name} 是列表，但其中没有非空字符串，已视为缺失",
+        )
+    raise ValueError(f"{name} 的类型为 {type(value).__name__}，应为字符串")
 
 
 class LLMService:
@@ -40,6 +101,15 @@ class LLMService:
         Returns:
             提取的结构化参数字典
         """
+        return self.extract_with_outcome(inquiry_text).params
+
+    def extract_with_outcome(self, inquiry_text: str) -> ExtractionOutcome:
+        """
+        Extract vehicle params and report how they were produced.
+
+        On an LLM failure the rule-based fallback runs, and the outcome carries the error type and a
+        redacted message. The workflow records that failure in the trace (task 4.13).
+        """
         prompt = self._build_extraction_prompt(inquiry_text)
         
         try:
@@ -50,14 +120,23 @@ class LLMService:
             extracted_params = self._parse_extraction_response(response)
             
             # 验证和规范化参数
-            validated_params = self._validate_and_normalize_params(extracted_params)
+            validated_params, field_issues = self._validate_and_normalize_params(extracted_params)
             
-            return validated_params
+            return ExtractionOutcome(params=validated_params, mode="llm", field_issues=tuple(field_issues))
             
         except Exception as e:
-            print(f"⚠️  LLM参数提取失败: {str(e)}")
+            message = self._failure_message(e)
+            print(f"⚠️  LLM参数提取失败: {message}")
             # 返回降级结果（基于规则提取）
-            return self._fallback_extraction(inquiry_text)
+            return ExtractionOutcome(
+                params=self._fallback_extraction(inquiry_text),
+                mode="rule",
+                failure=ExtractionFailure(error_type=_root_error_type(e), message=message),
+            )
+
+    def _failure_message(self, error: BaseException) -> str:
+        """str(error) with the API key value and the MYSQL_URL value removed. It is written to the trace and to stdout."""
+        return scrub_error(str(error), self.config.api_key)
     
     def _build_extraction_prompt(self, inquiry_text: str) -> str:
         """构建参数提取Prompt"""
@@ -84,6 +163,9 @@ class LLMService:
 
     def _call_deepseek(self, prompt: str) -> str:
         """调用DeepSeek API"""
+        if not has_api_key(self.config.api_key):
+            # 未配置密钥时不发送请求。extract_with_outcome 记录失败并退回规则提取（任务 10.2）
+            raise MissingApiKeyError("未配置 OPENAI_API_KEY，未调用模型")
         client = self._get_client()
         
         payload = {
@@ -108,7 +190,7 @@ class LLMService:
             
         except httpx.HTTPError as e:
             print(f"DeepSeek API调用失败: {str(e)}")
-            raise Exception(f"LLM服务不可用: {str(e)}")
+            raise Exception(f"LLM服务不可用: {str(e)}") from e
     
     def _parse_extraction_response(self, response_text: str) -> Dict[str, Any]:
         """解析LLM响应为结构化参数"""
@@ -150,8 +232,23 @@ class LLMService:
             print(f"JSON解析失败: {str(e)}，响应内容: {response_text[:100]}")
             raise Exception(f"无法解析LLM响应: {str(e)}")
     
-    def _validate_and_normalize_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """验证和规范化参数"""
+    def _validate_and_normalize_params(self, params: Dict[str, Any]) -> Tuple[Dict[str, Any], List[ExtractionFailure]]:
+        """验证和规范化参数。返回规范化后的参数，以及因为模型返回了非字符串内容而视为缺失的字段（见 _text_field）。
+
+        文本字段必须先经过 _text_field，之后才能调用字符串方法；否则列表值会在 .lower() 处报 AttributeError。
+        """
+        issues: List[ExtractionFailure] = []
+        for name in TEXT_FIELDS:
+            text, issue = _text_field(name, params.get(name))
+            params[name] = text
+            if issue is not None:
+                issues.append(issue)
+
+        # 缺失的品牌、型号、零件类型统一为 "unknown"，与 check_missing_critical_fields 的判断一致
+        for name in ("make", "model", "part_type"):
+            if params[name] is None:
+                params[name] = "unknown"
+
         # 转换品牌为小写
         if params["make"] != "unknown":
             params["make"] = params["make"].lower().strip()
@@ -174,7 +271,7 @@ class LLMService:
         elif params["quantity"] > 1000:
             params["quantity"] = 1000
         
-        return params
+        return params, issues
     
     def _fallback_extraction(self, inquiry_text: str) -> Dict[str, Any]:
         """

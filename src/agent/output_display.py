@@ -4,11 +4,14 @@
 """
 
 import streamlit as st
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple
 from src.agent.state import RouteDecision
 from src.agent.plain_text import markdown_to_plain_text
-from src.agent.professional_output import professional_output
+from src.agent.professional_output import professional_output, review_reason_text
 from src.agent import human_review
+from src.routing.router import TaskType
+from src.runtime.assistants import technician_form_prefill
+from src.utils.config_manager import get_config
 try:
     from src.agent.pdf_export import markdown_to_pdf
     HAS_PDF = True
@@ -19,6 +22,22 @@ from datetime import datetime
 import re
 
 
+def technician_request_texts(result: Dict[str, Any], threshold: Optional[float] = None) -> Tuple[str, str]:
+    """Warning line and metric delta for the technician review request page (task 4.15).
+
+    The reason uses review_reason_text, the same rule as the work order. "低于" appears only when the
+    confidence is below the threshold. threshold defaults to the configured business.confidence_threshold.
+    """
+    if threshold is None:
+        threshold = get_config().business.confidence_threshold
+    confidence = result.get("confidence_score", 0.0)
+    forced = result.get("task_type") == TaskType.NONSTANDARD_REVIEW.value
+    reason = review_reason_text(confidence, threshold, forced)
+    warning = f"🔧 {reason}：系统不提供自动兼容性承诺，已生成技师复核工单"
+    delta = f"{confidence - threshold:.0%} vs 阈值{threshold:.0%}"
+    return warning, delta
+
+
 class BusinessOutputDisplay:
     """业务输出展示器"""
     
@@ -27,7 +46,8 @@ class BusinessOutputDisplay:
             RouteDecision.NORMAL_QUOTE: self._create_quote_display,
             RouteDecision.ASK_FOLLOWUP: self._create_followup_display,
             RouteDecision.TECH_REVIEW: self._create_tech_review_display,
-            RouteDecision.HUMAN_APPROVAL: self._create_approval_display
+            RouteDecision.HUMAN_APPROVAL: self._create_approval_display,
+            RouteDecision.ANALYSIS_REPORT: self._create_analysis_display,
         }
         
         self.output_styles = {
@@ -54,6 +74,12 @@ class BusinessOutputDisplay:
                 "icon": "👥",
                 "color": "#F44336",
                 "status_text": "需要人工审批"
+            },
+            RouteDecision.ANALYSIS_REPORT: {
+                "title": "📊 客户分析报告",
+                "icon": "📊",
+                "color": "#3F51B5",
+                "status_text": "由分析 Agent 生成"
             }
         }
     
@@ -209,10 +235,11 @@ class BusinessOutputDisplay:
 
         st.subheader("🔧 技师复核请求")
         confidence = result.get("confidence_score", 0.0)
-        st.warning(f"🔧 匹配置信度 {confidence:.0%}，低于70%阈值：系统不提供自动兼容性承诺，已生成技师复核工单")
+        warning, delta = technician_request_texts(result)
+        st.warning(warning)
 
         col1, col2 = st.columns(2)
-        col1.metric("📊 置信度", f"{confidence:.0%}", delta=f"{confidence - 0.7:.0%} vs 阈值70%", delta_color="normal")
+        col1.metric("📊 置信度", f"{confidence:.0%}", delta=delta, delta_color="normal")
         params = result.get("extracted_params")
         if params is not None:
             col2.metric("🚗 车辆", f"{params.make.upper()} {params.model.upper()}")
@@ -229,7 +256,8 @@ class BusinessOutputDisplay:
         parts = human_review.candidate_parts()
         part_numbers = [p["part_number"] for p in parts]
         labels = {p["part_number"]: f"{p['part_number']} · {p['description']} · ${p['base_price']:,.2f}" for p in parts}
-        default_main, default_acc, default_notes = human_review.suggest_tech_defaults(result)
+        # 助手预填（已通过校验）；助手降级或未完成时回退到第一阶段的默认建议
+        default_main, default_acc, default_notes = technician_form_prefill(result)
 
         # 选项直接用显示文字，再映射回代码（不用 format_func，便于自动化测试读取控件状态）
         conclusion_by_label = {text: key for key, text in human_review.TECH_CONCLUSIONS.items()}
@@ -315,6 +343,16 @@ class BusinessOutputDisplay:
         if submitted:
             new_state = human_review.apply_manager_decision(result, decision, approver, comment)
             self._commit_review(new_state)
+
+    def _create_analysis_display(self, final_output: str, result: Dict[str, Any], style: Dict[str, Any]):
+        """客户分析报告展示。降级报告带降级说明；接管时没有报告内容，只显示接管原因。"""
+        status = result.get("status")
+        if status == "waiting_takeover":
+            st.error(f"⚠️ 分析 Agent 未能完成，已转人工接管：{result.get('failure') or '原因未知'}")
+            return
+        if status == "degraded":
+            st.warning("报告为降级版本：只包含销售分析工具计算的确定性指标，需要人工确认。")
+        st.markdown(final_output)
 
     def _format_quote_for_display(self, content: str) -> str:
         """格式化报价单用于显示"""

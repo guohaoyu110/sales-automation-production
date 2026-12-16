@@ -29,6 +29,8 @@ try:
     from src.agent.output_display import get_display
     from src.agent.state import RouteDecision
     from src.agent.visualization import get_visualizer
+    from src.utils.config_manager import get_config
+    from src.utils.key_config import missing_key_message
 except ImportError as exc:
     st.error(f"依赖缺失，请先执行 `pip install -r requirements.txt`。详细信息：{exc}")
     st.stop()
@@ -157,6 +159,11 @@ def clear_history():
 # 主界面
 st.title("🚗 汽车改装零件销售业务自动化Agent系统")
 st.markdown("---")
+
+# 未配置 DeepSeek 密钥时在页面顶部提示。流程照常运行：参数提取退回规则，模型不被调用（任务 10.2）
+key_message = missing_key_message(get_config().llm.api_key)
+if key_message:
+    st.warning(key_message)
 
 # 侧边栏
 with st.sidebar:
