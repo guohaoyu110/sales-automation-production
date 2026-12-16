@@ -1,0 +1,706 @@
+{
+  "components": {
+    "schemas": {
+      "Customer": {
+        "properties": {
+          "customer_id": {
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "loyalty_tier": {
+            "enum": [
+              "new",
+              "regular",
+              "vip"
+            ],
+            "title": "Loyalty Tier",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "customer_id",
+          "name",
+          "loyalty_tier"
+        ],
+        "title": "Customer",
+        "type": "object"
+      },
+      "FitmentEntry": {
+        "description": "One part that fits one make, model and (optionally) engine.",
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "engine_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Code"
+          },
+          "installation_prerequisites": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Installation Prerequisites",
+            "type": "array"
+          },
+          "make": {
+            "title": "Make",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "part_number": {
+            "title": "Part Number",
+            "type": "string"
+          },
+          "part_type": {
+            "title": "Part Type",
+            "type": "string"
+          },
+          "recommended_accessories": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendedAccessory"
+            },
+            "title": "Recommended Accessories",
+            "type": "array"
+          },
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "make",
+          "model",
+          "part_type",
+          "part_number",
+          "description",
+          "confidence"
+        ],
+        "title": "FitmentEntry",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Modification": {
+        "description": "A known non-standard modification record.",
+        "properties": {
+          "common_swaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Common Swaps",
+            "type": "array"
+          },
+          "make": {
+            "title": "Make",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "original_engine": {
+            "title": "Original Engine",
+            "type": "string"
+          }
+        },
+        "required": [
+          "make",
+          "model",
+          "original_engine"
+        ],
+        "title": "Modification",
+        "type": "object"
+      },
+      "Order": {
+        "properties": {
+          "actual_delivery": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Delivery"
+          },
+          "carrier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carrier"
+          },
+          "customer_id": {
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "estimated_delivery": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Delivery"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "order_date": {
+            "format": "date",
+            "title": "Order Date",
+            "type": "string"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "shipping_status": {
+            "enum": [
+              "pending",
+              "in_transit",
+              "delivered",
+              "returned"
+            ],
+            "title": "Shipping Status",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "processing",
+              "shipped",
+              "delivered",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_amount": {
+            "minimum": 0.0,
+            "title": "Total Amount",
+            "type": "number"
+          },
+          "tracking_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Number"
+          }
+        },
+        "required": [
+          "order_id",
+          "customer_id",
+          "order_date",
+          "status",
+          "total_amount",
+          "shipping_status"
+        ],
+        "title": "Order",
+        "type": "object"
+      },
+      "OrderItem": {
+        "properties": {
+          "part_number": {
+            "title": "Part Number",
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "number"
+          },
+          "unit_price": {
+            "minimum": 0.0,
+            "title": "Unit Price",
+            "type": "number"
+          }
+        },
+        "required": [
+          "part_number",
+          "quantity",
+          "unit_price",
+          "total"
+        ],
+        "title": "OrderItem",
+        "type": "object"
+      },
+      "Part": {
+        "properties": {
+          "base_price": {
+            "minimum": 0.0,
+            "title": "Base Price",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "inventory_level": {
+            "minimum": 0.0,
+            "title": "Inventory Level",
+            "type": "integer"
+          },
+          "lead_time_days": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Time Days"
+          },
+          "low_stock_threshold": {
+            "minimum": 0.0,
+            "title": "Low Stock Threshold",
+            "type": "integer"
+          },
+          "part_number": {
+            "title": "Part Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part_number",
+          "description",
+          "base_price",
+          "inventory_level",
+          "low_stock_threshold"
+        ],
+        "title": "Part",
+        "type": "object"
+      },
+      "RecommendedAccessory": {
+        "properties": {
+          "part_number": {
+            "title": "Part Number",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "part_number",
+          "required",
+          "reason"
+        ],
+        "title": "RecommendedAccessory",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Test business data API backed by MySQL. It serves the same records as the production business API, so the same HttpDataSource works for both.",
+    "title": "Business API (test)",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Database connectivity"
+      }
+    },
+    "/v1/customers/{customer_id}": {
+      "get": {
+        "operationId": "get_customer_v1_customers__customer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One customer by exact id"
+      }
+    },
+    "/v1/customers/{customer_id}/orders": {
+      "get": {
+        "operationId": "get_customer_orders_v1_customers__customer_id__orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "title": "Customer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Order"
+                  },
+                  "title": "Response Get Customer Orders V1 Customers  Customer Id  Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "All orders of a customer, newest first, with their items in insertion order"
+      }
+    },
+    "/v1/fitment": {
+      "get": {
+        "operationId": "fitment_v1_fitment_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "make",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Make",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Model",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "part_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Part Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FitmentEntry"
+                  },
+                  "title": "Response Fitment V1 Fitment Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Parts that fit a make and model"
+      }
+    },
+    "/v1/modifications": {
+      "get": {
+        "operationId": "modifications_v1_modifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "make",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Make",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Modification"
+                  },
+                  "title": "Response Modifications V1 Modifications Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Known non-standard modification records for a make and model"
+      }
+    },
+    "/v1/parts": {
+      "get": {
+        "operationId": "list_parts_v1_parts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Part"
+                  },
+                  "title": "Response List Parts V1 Parts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "All parts, ordered by part number"
+      }
+    },
+    "/v1/parts/{part_number}": {
+      "get": {
+        "operationId": "get_part_v1_parts__part_number__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "part_number",
+            "required": true,
+            "schema": {
+              "title": "Part Number",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Part"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One part by exact part number"
+      }
+    }
+  }
+}

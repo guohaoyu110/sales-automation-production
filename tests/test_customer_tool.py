@@ -10,12 +10,14 @@ import os
 current_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, current_dir)
 
+import pytest
+
 from src.tools.customer import customer_history_tool
 
 
 def test_vip_customer_scenario():
-    """测试VIP客户场景"""
-    print("=== 测试1: VIP客户场景 ===")
+    """cust_001 是常规客户：总消费 2499.98，未达到 VIP 门槛 10000（原 VIP 场景已按门槛重算等级）"""
+    print("=== 测试1: 常规客户场景（cust_001，原 VIP 场景） ===")
     
     result = customer_history_tool.execute(customer_id="cust_001")
     
@@ -30,14 +32,15 @@ def test_vip_customer_scenario():
     
     # 断言
     assert result.success, "工具执行应该成功"
-    assert result.data.get("customer_found"), "应该找到VIP客户"
-    assert result.data.get("customer_info", {}).get("loyalty_tier") == "vip", "客户等级应该是vip"
-    assert result.data.get("customer_info", {}).get("total_spent", 0) > 10000, "VIP客户总消费应超过10000"
-    assert result.data.get("order_summary", {}).get("total_orders", 0) >= 2, "VIP客户应有至少2个订单"
+    assert result.data.get("customer_found"), "应该找到客户 cust_001"
+    assert result.data.get("customer_info", {}).get("loyalty_tier") == "regular", "客户等级应该是regular"
+    assert result.data.get("customer_info", {}).get("total_spent", 0) == pytest.approx(2499.98), "总消费应等于订单合计 2499.98"
+    assert result.data.get("order_summary", {}).get("total_orders", 0) >= 2, "该客户应有至少2个订单"
     
-    # 检查升级资格
+    # 检查升级资格：未达到 VIP 门槛，需要补齐的金额大于 0
     loyalty_check = result.data.get("loyalty_upgrade_check", {})
-    assert loyalty_check.get("eligible_for_upgrade") or loyalty_check.get("current_tier") == "vip", "VIP客户应该已升级或符合升级条件"
+    assert loyalty_check.get("current_tier") == "regular", "当前等级应该是regular"
+    assert loyalty_check.get("amount_needed", 0) > 0, "应该有升级到VIP所需的金额"
     
 
 

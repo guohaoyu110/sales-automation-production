@@ -1,6 +1,13 @@
 """
 LangGraph状态机定义
 包含参数提取节点和其他状态机节点
+
+工具调用来源（任务 7.4）：
+- inventory_check 通过共享的工具后端调用 inventory_pricing（shared_tool_backend()）。TOOL_BACKEND 选择
+  local 或 mcp，DATA_SOURCE 选择数据源（默认 mock，即本地 mock_data JSON）。节点不另设代码路径。
+  后端返回失败（ok 为 false）时，该行项目标记为"价格库中未找到该零件"，运行不失败。
+- customer_query 与 knowledge_query 仍直接导入第一阶段的 src/tools 模块，不经过工具后端。这是已知缺口，
+  未在任务 7.4 中修改，见 tests/test_backend_equivalence.py 的模块说明。
 """
 
 from typing import Dict, Any, List, TypedDict
@@ -9,10 +16,199 @@ from src.agent.state import AgentState, VehicleParams, create_initial_state, Rou
 from src.agent.llm_service import get_llm_service
 from src.agent.professional_output import professional_output
 from src.agent import inquiry_rules
+from src.routing.features import extract_engine_text, extract_features
+from src.routing.router import TASK_LABELS, TaskType, classify
+from src.runtime.assistants import (
+    AgentRuntime,
+    agent_output_from_run,
+    agent_trace_lines,
+    default_agent_runtime,
+    run_customer_analysis,
+    run_failure_text,
+    run_technician_assist,
+)
+from src.runtime.policy import AgentPolicy
+from src.runtime.subgraph import STATUS_COMPLETED
+from src.runtime.tool_backend import ToolBackend, check_tool_backend_config, shared_tool_backend
+from src.tools.schemas import ToolResult
+from src.tracing.redact import scrub_error
+from src.tracing.tracer import Tracer
 
 
 TIER_DISPLAY = {"new": "新客户", "regular": "老客户", "vip": "VIP客户"}
 STOCK_DISPLAY = {"in_stock": "库存充足", "low_stock": "库存紧张", "out_of_stock": "库存不足"}
+
+# 路由决策对应的运行状态（只有人工环节会进入 waiting_review）
+STATUS_BY_ROUTE = {
+    RouteDecision.NORMAL_QUOTE: "completed",
+    RouteDecision.ASK_FOLLOWUP: "completed",
+    RouteDecision.TECH_REVIEW: "waiting_review",
+    RouteDecision.HUMAN_APPROVAL: "waiting_review",
+}
+
+# 路由判定后的节点分支（键为 TaskType.value，见 create_agent_graph）
+ANALYSIS_AGENT_ENTRY_NODE = "analysis_agent_entry"
+FOLLOWUP_NODE = "followup"
+TAKEOVER_NODE = "takeover"
+TECH_ASSIST_NODE = "technician_assist"
+DONE = "done"
+
+
+def _last_trace_line(state: AgentState) -> str:
+    """Reason for leaving a workflow node: the execution_trace line it wrote last."""
+    lines = state.get("execution_trace") or []
+    return lines[-1] if lines else ""
+
+
+def _traced(name: str, node):
+    """Wrap a workflow node so its entry, exit, transition and failure go to state["trace_events"]."""
+
+    def run(state: AgentState) -> AgentState:
+        return Tracer(state["trace_events"]).call_node(name, node, state, reason_of=_last_trace_line)
+
+    return run
+
+
+class RouterNode:
+    """任务路由节点 - 规则提取询盘特征，判定任务类型与执行模式（不调用模型）"""
+
+    def __call__(self, state: AgentState) -> AgentState:
+        print("🧭 任务路由节点")
+        features = extract_features(state["inquiry_text"])
+        decision = classify(features)
+
+        state["task_type"] = decision.task_type.value
+        state["mode"] = decision.mode
+        state["routing_reasons"] = list(decision.reasons)
+        state["missing_fields"] = list(features.missing_fields)
+
+        state["execution_trace"].append(
+            f"路由判定: {TASK_LABELS[decision.task_type]}（{decision.mode}模式），"
+            f"依据: {'；'.join(decision.reasons)}"
+        )
+        Tracer(state["trace_events"]).route(
+            task_type=decision.task_type.value, mode=decision.mode, reasons=decision.reasons,
+        )
+        print(f"✅ 路由判定: {decision.task_type.value} ({decision.mode})")
+        return state
+
+
+class AnalysisAgentEntryNode:
+    """客户分析入口（agent 分支，任务 4.6）。
+
+    询盘中没有客户编号时，所有分析工具都无法调用，因此生成追问话术要求提供客户编号。
+    否则运行客户分析 Agent：报告由 report_generation 生成；Agent 失败时按 Agent_Subgraph 的
+    降级与接管规则处理，不返回没有依据的结论。
+    """
+
+    def __init__(self, agent_runtime: AgentRuntime | None = None) -> None:
+        self._agent_runtime = agent_runtime
+
+    def __call__(self, state: AgentState) -> AgentState:
+        print("🧠 客户分析入口节点")
+        customer_id = extract_features(state["inquiry_text"]).customer_id
+        state["customer_id"] = customer_id
+        state["execution_trace"].append(
+            f"客户分析进入 agent 分支（客户编号 {customer_id}）" if customer_id
+            else "客户分析进入 agent 分支（询盘中没有客户编号）"
+        )
+        if not customer_id:
+            return self._ask_customer_id(state)
+
+        runtime = self._agent_runtime or default_agent_runtime()
+        run = run_customer_analysis(
+            customer_id, state["inquiry_text"],
+            model=runtime.model, invoke_tool=runtime.invoke_tool,
+            policy=runtime.policy, clock=runtime.clock, sleep=runtime.sleep,
+        )
+        state["route_decision"] = RouteDecision.ANALYSIS_REPORT
+        state["tool_results"] = [*state["tool_results"], *run.tool_results]
+        state["agent_output"] = agent_output_from_run(run)
+        state["execution_trace"].extend(agent_trace_lines(run))
+        state["status"] = run.status
+        state["final_output"] = (run.result or {}).get("content", "")
+        state["failure"] = None if run.status == STATUS_COMPLETED else run_failure_text(run)
+        status_text = {STATUS_COMPLETED: "已生成报告", "degraded": "降级为指标报告（需人工确认）",
+                       "waiting_takeover": "转人工接管"}[run.status]
+        degrade_calls = sum(1 for entry in run.tool_log if entry.get("phase") == "degrade")
+        degrade_text = f"，降级步骤工具调用 {degrade_calls} 次" if degrade_calls else ""
+        state["execution_trace"].append(
+            f"客户分析 Agent（agent）：{status_text}，工具调用 {run.tool_calls_used} 次{degrade_text}，"
+            f"{len(run.transitions)} 次状态迁移"
+        )
+        print(f"✅ 客户分析 Agent: {run.status}，工具调用 {run.tool_calls_used} 次")
+        return state
+
+    def _ask_customer_id(self, state: AgentState) -> AgentState:
+        state["route_decision"] = RouteDecision.ASK_FOLLOWUP
+        state["missing_fields"] = ["客户编号"]
+        try:
+            output = professional_output.generate_follow_up(["客户编号"], state["extracted_params"])
+            error = ""
+        except Exception as e:
+            output, error = "", f"{type(e).__name__}: {scrub_error(str(e))[:100]}"
+
+        if not output or not output.strip():
+            state["status"] = "waiting_takeover"
+            state["failure"] = f"追问无法生成: {error or '生成结果为空'}"
+            state["final_output"] = ""
+            state["execution_trace"].append(f"追问无法生成，转人工接管: {state['failure']}")
+            return state
+
+        state["final_output"] = output
+        state["status"] = STATUS_COMPLETED
+        state["execution_trace"].append("分析需要客户编号，已生成追问话术")
+        return state
+
+
+class TechnicianAssistNode:
+    """技师复核助手（任务 4.5）。只在路由到技师复核后运行，输出只用于预填技师表单，
+    不改变路由、价格、折扣和库存（Property 5，见 tests/test_workflow_agents.py）。"""
+
+    def __init__(self, agent_runtime: AgentRuntime | None = None) -> None:
+        self._agent_runtime = agent_runtime
+
+    def __call__(self, state: AgentState) -> AgentState:
+        print("🧑‍🔧 技师复核助手节点")
+        runtime = self._agent_runtime or default_agent_runtime()
+        return run_technician_assist(
+            state, model=runtime.model, invoke_tool=runtime.invoke_tool,
+            policy=runtime.policy, clock=runtime.clock, sleep=runtime.sleep,
+        )
+
+
+class FollowupNode:
+    """参数缺失追问节点 - Router 无法判定任务类型（关键参数缺失）时使用。追问生成失败时记录原因，由接管节点处理"""
+
+    def __call__(self, state: AgentState) -> AgentState:
+        print("❓ 参数缺失追问节点")
+        state["route_decision"] = RouteDecision.ASK_FOLLOWUP
+        try:
+            output = professional_output.generate_follow_up(state["missing_fields"], state["extracted_params"])
+            error = ""
+        except Exception as e:
+            output, error = "", f"{type(e).__name__}: {scrub_error(str(e))[:100]}"
+
+        if not output or not output.strip():
+            state["failure"] = f"追问无法生成: {error or '生成结果为空'}"
+            state["execution_trace"].append(f"追问无法生成，转人工接管: {state['failure']}")
+            return state
+
+        state["final_output"] = output
+        state["status"] = "completed"
+        state["execution_trace"].append(f"追问话术已生成，缺少: {'、'.join(state['missing_fields'])}")
+        return state
+
+
+class TakeoverNode:
+    """人工接管节点 - 追问也无法生成时进入。只更新运行状态，不返回任何报价或结论（Requirement 6.5）。接管任务的落库在任务 6 完成"""
+
+    def __call__(self, state: AgentState) -> AgentState:
+        print("🙋 人工接管节点")
+        state["status"] = "waiting_takeover"
+        state["final_output"] = ""
+        state["execution_trace"].append("转人工接管，等待人员处理")
+        return state
 
 
 class ParameterExtractionNode:
@@ -36,7 +232,30 @@ class ParameterExtractionNode:
         state["requested_discount"] = requested_discount
         
         try:
-            extracted_data = self.llm_service.extract_vehicle_params(inquiry_text)
+            outcome = self.llm_service.extract_with_outcome(inquiry_text)
+            extracted_data = outcome.params
+            if outcome.failure is not None:
+                # LLM 提取失败，params 已由规则降级提取得到。失败原因写入追踪，运行结果不变（任务 4.13）
+                Tracer(state["trace_events"]).failure(
+                    node="parameter_extraction",
+                    error_type=outcome.failure.error_type,
+                    message=outcome.failure.message,
+                    extraction_mode=outcome.mode,
+                )
+            for issue in outcome.field_issues:
+                # 模型返回了没有字符串内容的字段，该字段按缺失处理，LLM 结果仍然使用（任务 4.15）
+                Tracer(state["trace_events"]).failure(
+                    node="parameter_extraction",
+                    error_type=issue.error_type,
+                    message=issue.message,
+                    extraction_mode=outcome.mode,
+                )
+            
+            # 发动机以规则为准（与 Router 使用同一规则）：LLM 漏提取或不可用时，用规则识别的发动机补上，
+            # 否则排气类询盘会在这里被误判为缺少发动机型号
+            engine_text = extract_engine_text(inquiry_text)
+            if engine_text and not extracted_data.get("engine"):
+                extracted_data["engine"] = engine_text
             
             # 零件类别以规则识别为准（可识别多个），识别不到再用LLM结果
             if rule_part_types:
@@ -94,7 +313,7 @@ class ParameterExtractionNode:
             )
             state["missing_fields"] = [] if repurchase else ["车辆品牌", "车辆型号", "零件类型"]
             state["part_types"] = rule_part_types
-            state["execution_trace"].append(f"参数提取失败，使用默认值: {str(e)[:50]}")
+            state["execution_trace"].append(f"参数提取失败，使用默认值: {scrub_error(str(e))[:50]}")
         
         return state
 
@@ -274,7 +493,7 @@ class KnowledgeQueryNode:
 
 
 class ConfidenceCheckNode:
-    """置信度检查节点 - 根据置信度决定路由"""
+    """置信度检查节点 - 根据置信度决定路由。非标改装复核（nonstandard_review）一律转技师复核，不受置信度影响（D2，Requirement 1.3/1.4）"""
     
     def __call__(self, state: AgentState) -> AgentState:
         print(f"📊 置信度检查节点")
@@ -290,54 +509,69 @@ class ConfidenceCheckNode:
             print(f"✅ 置信度合格 ({confidence:.2f} ≥ {threshold})，继续正常流程")
             state["execution_trace"].append(f"置信度合格 ({confidence:.2f} ≥ {threshold:.2f})")
         
+        if state.get("task_type") == TaskType.NONSTANDARD_REVIEW.value:
+            state["route_decision"] = RouteDecision.TECH_REVIEW
+            state["execution_trace"].append("非标改装分类强制转技师复核（不受置信度影响）")
+            print("⚠️  非标改装分类，强制转技师复核")
+        
         return state
 
 
+INVENTORY_TOOL = "inventory_pricing"
+PART_NOT_FOUND_TEXT = "价格库中未找到该零件"
+# Same per-call limit as the agent's tool calls (requirement 2.3).
+INVENTORY_TIMEOUT_S = AgentPolicy().tool_timeout_s
+
+
+def _price_line_item(item: dict, backend: ToolBackend, tier: str) -> None:
+    """Price one line item through the tool backend. A failed call or an unknown part marks the item as not priced."""
+    result: ToolResult = backend.call(
+        INVENTORY_TOOL,
+        {"part_number": item["part_number"], "quantity": item["quantity"], "loyalty_tier": tier},
+        INVENTORY_TIMEOUT_S,
+    )
+    data = result.output if result.ok else None
+    if not data or not data.get("found"):
+        item["priced"] = False
+        item["description"] = PART_NOT_FOUND_TEXT
+        return
+    item.update({
+        "priced": True,
+        "description": data.get("description") or "",
+        "base_price": data["base_price"],
+        "unit_price": data["unit_price"],
+        "original_total": data["original_price"],
+        "final_total": data["final_price"],
+        "bulk_discount_applied": data["bulk_discount_applied"],
+        "bulk_discount_rate": data["bulk_discount_rate"],
+        "loyalty_multiplier": data["loyalty_multiplier"],
+        "inventory_level": data["inventory_level"],
+        "stock_status": data["stock_status"],
+        "stock_suggestion": data["stock_suggestion"],
+        "can_fulfill": data["can_fulfill"],
+        "lead_time_days": data["lead_time_days"],
+    })
+
+
 class InventoryCheckNode:
-    """库存与价格检查节点 - 逐个行项目查询库存和阶梯价格，并汇总"""
+    """库存与价格检查节点 - 逐个行项目通过共享的工具后端查询库存和阶梯价格，并汇总。
+
+    后端与数据源由配置决定（TOOL_BACKEND、DATA_SOURCE），默认 local + mock。
+    行项目查询失败（ok 为 false）时标记为"价格库中未找到该零件"，不使整次运行失败。
+    """
     
     def __call__(self, state: AgentState) -> AgentState:
         print(f"📦 库存与价格检查节点")
-        try:
-            from src.tools.inventory import inventory_pricing_tool
-        except ImportError as e:
-            print(f"❌ 无法导入库存工具: {str(e)}")
-            state["inventory_status"] = {"status": "unknown", "status_display": "库存工具不可用"}
-            state["execution_trace"].append("库存检查: 工具不可用")
-            return state
+
         
         tier = (state.get("customer_history") or {}).get("tier", "new")
         if tier not in ("new", "regular", "vip"):
             tier = "new"
         
+        backend = shared_tool_backend()
         line_items = state.get("line_items", [])
         for item in line_items:
-            result = inventory_pricing_tool.execute(
-                part_number=item["part_number"], quantity=item["quantity"], loyalty_tier=tier
-            )
-            data = result.data if result.success else {}
-            if not data.get("part_found"):
-                item["priced"] = False
-                item["description"] = "价格库中未找到该零件"
-                continue
-            price = data["price_calculation"]
-            stock = data["inventory_check"]
-            item.update({
-                "priced": True,
-                "description": data.get("part_description", ""),
-                "base_price": price["base_price"],
-                "unit_price": data["unit_price"],
-                "original_total": price["original_price"],
-                "final_total": price["final_price"],
-                "bulk_discount_applied": price["bulk_discount_applied"],
-                "bulk_discount_rate": price["bulk_discount_rate"],
-                "loyalty_multiplier": price["loyalty_multiplier"],
-                "inventory_level": stock["inventory_level"],
-                "stock_status": stock["status"],
-                "stock_suggestion": stock["suggestion"],
-                "can_fulfill": stock["can_fulfill"],
-                "lead_time_days": stock["lead_time_days"],
-            })
+            _price_line_item(item, backend, tier)
         
         # 汇总（可选推荐配件不计入报价总额）
         billable = [i for i in line_items if i.get("priced") and not i.get("optional")]
@@ -436,25 +670,68 @@ class FinalOutputNode:
             output = "处理完成，但路由决策未知。"
         
         state["final_output"] = output
+        state["status"] = STATUS_BY_ROUTE.get(route_decision, "failed")
+        if route_decision not in STATUS_BY_ROUTE:
+            state["failure"] = f"路由决策未知: {route_decision}"
         state["execution_trace"].append(f"生成最终输出，路由: {route_decision}")
         return state
 
 
-def create_agent_graph() -> StateGraph:
-    """创建完整的Agent状态图"""
+def create_agent_graph(agent_runtime: AgentRuntime | None = None) -> StateGraph:
+    """创建完整的Agent状态图。agent_runtime 为 None 时，agent 节点使用配置中的模型与数据源。
+
+    TOOL_BACKEND 在这里校验：无效值会在图创建时直接抛出 ToolBackendConfigError，而不是在节点内部
+    被 process_inquiry 捕获后变成 failed 状态。
+    """
+    check_tool_backend_config()
     print("🔄 创建Agent状态图...")
     workflow = StateGraph(AgentState)
     
-    workflow.add_node("parameter_extraction", ParameterExtractionNode())
-    workflow.add_node("completeness_check", ParameterCompletenessCheckNode())
-    workflow.add_node("customer_query", CustomerHistoryNode())
-    workflow.add_node("knowledge_query", KnowledgeQueryNode())
-    workflow.add_node("confidence_check", ConfidenceCheckNode())
-    workflow.add_node("inventory_check", InventoryCheckNode())
-    workflow.add_node("discount_check", DiscountCheckNode())
-    workflow.add_node("generate_final_output", FinalOutputNode())
+    workflow.add_node("router", _traced("router", RouterNode()))
+    workflow.add_node(ANALYSIS_AGENT_ENTRY_NODE, _traced(ANALYSIS_AGENT_ENTRY_NODE, AnalysisAgentEntryNode(agent_runtime)))
+    workflow.add_node(FOLLOWUP_NODE, _traced(FOLLOWUP_NODE, FollowupNode()))
+    workflow.add_node(TAKEOVER_NODE, _traced(TAKEOVER_NODE, TakeoverNode()))
+    workflow.add_node(TECH_ASSIST_NODE, _traced(TECH_ASSIST_NODE, TechnicianAssistNode(agent_runtime)))
+    workflow.add_node("parameter_extraction", _traced("parameter_extraction", ParameterExtractionNode()))
+    workflow.add_node("completeness_check", _traced("completeness_check", ParameterCompletenessCheckNode()))
+    workflow.add_node("customer_query", _traced("customer_query", CustomerHistoryNode()))
+    workflow.add_node("knowledge_query", _traced("knowledge_query", KnowledgeQueryNode()))
+    workflow.add_node("confidence_check", _traced("confidence_check", ConfidenceCheckNode()))
+    workflow.add_node("inventory_check", _traced("inventory_check", InventoryCheckNode()))
+    workflow.add_node("discount_check", _traced("discount_check", DiscountCheckNode()))
+    workflow.add_node("generate_final_output", _traced("generate_final_output", FinalOutputNode()))
     
-    workflow.set_entry_point("parameter_extraction")
+    workflow.set_entry_point("router")
+    
+    # 入口分支：客户分析进入 agent 分支；参数缺失直接追问；其余类型保持原有节点路径。
+    # 非标改装复核仍走工作流节点，只在转技师复核时进入 agent（D2，任务 4.5 接入）
+    workflow.add_conditional_edges(
+        "router",
+        lambda state: state["task_type"],
+        {
+            TaskType.ANALYSIS_REPORT.value: ANALYSIS_AGENT_ENTRY_NODE,
+            TaskType.FOLLOWUP.value: FOLLOWUP_NODE,
+            TaskType.STANDARD_QUOTE.value: "parameter_extraction",
+            TaskType.MULTI_PART.value: "parameter_extraction",
+            TaskType.DISCOUNT_APPROVAL.value: "parameter_extraction",
+            TaskType.NONSTANDARD_REVIEW.value: "parameter_extraction",
+        }
+    )
+    # 分析 Agent 转人工接管 → 接管节点；其余（报告、降级报告、追问）→ 结束
+    workflow.add_conditional_edges(
+        ANALYSIS_AGENT_ENTRY_NODE,
+        lambda state: TAKEOVER_NODE if state.get("status") == "waiting_takeover" else DONE,
+        {TAKEOVER_NODE: TAKEOVER_NODE, DONE: END}
+    )
+    
+    # 追问生成成功 → 结束；失败 → 人工接管
+    workflow.add_conditional_edges(
+        FOLLOWUP_NODE,
+        lambda state: TAKEOVER_NODE if state.get("failure") else DONE,
+        {TAKEOVER_NODE: TAKEOVER_NODE, DONE: END}
+    )
+    workflow.add_edge(TAKEOVER_NODE, END)
+    
     workflow.add_edge("parameter_extraction", "completeness_check")
     
     # 参数缺失 → 追问；参数完整 → 查客户历史
@@ -501,18 +778,25 @@ def create_agent_graph() -> StateGraph:
         }
     )
     
-    workflow.add_edge("generate_final_output", END)
+    # 技师复核 → 技师复核助手（预填表单，不改变结论）；其他路由直接结束
+    workflow.add_conditional_edges(
+        "generate_final_output",
+        lambda state: TECH_ASSIST_NODE if state["route_decision"] == RouteDecision.TECH_REVIEW else DONE,
+        {TECH_ASSIST_NODE: TECH_ASSIST_NODE, DONE: END}
+    )
+    workflow.add_edge(TECH_ASSIST_NODE, END)
     graph = workflow.compile()
     print("✅ Agent状态图创建完成")
     return graph
 
 
-def process_inquiry(inquiry_text: str) -> AgentState:
+def process_inquiry(inquiry_text: str, agent_runtime: AgentRuntime | None = None) -> AgentState:
     """
     处理客户询盘
     
     Args:
         inquiry_text: 客户询盘文本
+        agent_runtime: agent 节点使用的模型、工具与限制。None 时使用配置中的 DeepSeek 与数据源
         
     Returns:
         完整的Agent执行状态
@@ -523,11 +807,12 @@ def process_inquiry(inquiry_text: str) -> AgentState:
     initial_state = create_initial_state(inquiry_text)
     
     # 获取状态图
-    graph = create_agent_graph()
+    graph = create_agent_graph(agent_runtime)
     
     try:
         # 执行状态图
         final_state = graph.invoke(initial_state)
+        Tracer(final_state["trace_events"]).run_end(final_state["status"])
         
         print(f"\n🎉 询盘处理完成")
         print(f"路由决策: {final_state['route_decision']}")
@@ -539,9 +824,22 @@ def process_inquiry(inquiry_text: str) -> AgentState:
         print(f"❌ 状态图执行失败: {str(e)}")
         
         # 返回错误状态
+        # Stored text is scrubbed before it is cut to the cap, so a secret cut at the boundary cannot leak in part.
+        stored_text = scrub_error(str(e))
         error_state = initial_state.copy()
-        error_state["final_output"] = f"系统处理出错: {str(e)[:100]}"
-        error_state["execution_trace"].append(f"执行失败: {str(e)[:50]}")
+        error_state["final_output"] = f"系统处理出错: {stored_text[:100]}"
+        error_state["execution_trace"].append(f"执行失败: {stored_text[:50]}")
+        error_state["status"] = "failed"
+        error_state["failure"] = f"{type(e).__name__}: {stored_text[:200]}"
+        
+        # A node that raised has already recorded its own failure, and its exit is marked failed. Record one here
+        # only when the error came outside any node. A failure earlier in the run (e.g. a parameter extraction
+        # fallback) does not count, because the node that raised here did not record this error.
+        tracer = Tracer(error_state["trace_events"])
+        last_exit = next((event for event in reversed(tracer.events) if event["kind"] == "node_exit"), None)
+        if last_exit is None or last_exit["status"] != "failed":
+            tracer.failure(node=tracer.current_node() or "graph", error_type=type(e).__name__, message=str(e))
+        tracer.run_end("failed")
         
         return error_state
 

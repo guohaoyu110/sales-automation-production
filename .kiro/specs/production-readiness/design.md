@@ -37,7 +37,7 @@ eval/cases.jsonl    评测集
 | D2 | 客户分析类型在入口直接进入 agent 模式；非标改装复核只在路由到技师复核时进入 agent 模式 | 分析任务在入口即可识别；技师复核需要先经过适配置信度判断 | 所有 agent 任务都在入口选择 |
 | D3 | 不升级 LangGraph。Agent 子图使用 StateGraph 的条件边和循环实现，版本验证放在任务 0.2 | 当前版本的条件边和循环应可用；升级会引入接口风险 | 使用新版本的 checkpointer 与 interrupt |
 | D4 | 人工环节的恢复依赖 MySQL 中的状态快照，不依赖 LangGraph checkpointer | 快照可控、可查询，重启后语义清楚 | LangGraph checkpointer |
-| D5 | LangChain 只使用 langchain-core 的工具 Schema 转换（convert_to_openai_tool）和消息类型 | 避免引入 LangChain 的模型与链抽象，保持调用可控。简历中"LangChain"指的就是这一层用法 | 使用 LangChain 的 Agent 执行器 |
+| D5 | LangChain 只使用 langchain-core 的消息类型。OpenAI 工具描述由 `XxxInput.model_json_schema()` 经一个小的辅助函数生成，不使用 langchain-core 的 `convert_to_openai_tool` | 避免引入 LangChain 的模型与链抽象，保持调用可控。`convert_to_openai_tool` 不识别 Pydantic v2 模型（它只识别 langchain-core 自带的 pydantic.v1 模型），会把模型当作普通函数处理，丢失可选字段和字段描述；它调用的辅助函数已标记弃用，计划 0.3.0 移除（任务 0.3 验证）。简历中"LangChain"指的就是这一层用法 | 使用 LangChain 的 Agent 执行器；使用 `convert_to_openai_tool` |
 | D6 | LangSmith 通过 `langsmith.traceable` 装饰模型调用、工具调用和节点，启用时才导出；本项目自己的追踪表仍是事实来源 | 不依赖外部服务也能运行；可以在有账号时展示 LangSmith 界面 | 只用 LangSmith |
 | D7 | 测试业务 API 使用 FastAPI 实现，数据来自 MySQL；prod 数据源使用同一份 OpenAPI 契约，只是地址不同 | 测试环境与生产接口的切换只改配置，并可以用同一套契约测试验证 | 直接连接 MySQL 的工具 |
 | D8 | 手册检索使用 TF-IDF | 手册只有少量文档，不需要向量数据库 | 向量数据库 |
@@ -135,7 +135,7 @@ class AgentSubState(TypedDict):
 | sales_analysis | 订单数、累计金额、平均单价、高频零件、复购间隔（确定性计算） | orders、order_items | 客户分析与报告 |
 | report_generation | 按报告类型套用模板生成报告，数字来自输入 | 输入参数 | 客户分析与报告；工作流内部使用 |
 
-每个工具有 `XxxInput` 与 `XxxOutput` 两个 Pydantic 模型。工具描述由 `convert_to_openai_tool(XxxInput)` 生成，MCP 工具描述使用同一份模型。
+每个工具有 `XxxInput` 与 `XxxOutput` 两个 Pydantic 模型。工具描述由 `XxxInput.model_json_schema()` 经辅助函数转换为 OpenAI tools 格式生成（见 D5），MCP 工具描述使用同一份模型。
 
 `inventory_pricing` 是唯一计算价格的工具，价格规则与第一阶段一致（超过 10 套打 9 折，客户等级系数）。
 

@@ -101,6 +101,33 @@
       "low_stock_threshold": 3,
       "lead_time_days": 5,
       "description": "16寸电子风扇及护罩套件"
+    },
+    "EX-MUSTANG-50": {
+      "base_price": 949.99,
+      "quantity_threshold": 3,
+      "percentage_discount": 0.15,
+      "inventory_level": 6,
+      "low_stock_threshold": 3,
+      "lead_time_days": 14,
+      "description": "全段排气系统，Ford Mustang 5.0L V8 专用"
+    },
+    "SUS-K10-4INCH": {
+      "base_price": 1199.99,
+      "quantity_threshold": 2,
+      "percentage_discount": 0.08,
+      "inventory_level": 4,
+      "low_stock_threshold": 2,
+      "lead_time_days": 21,
+      "description": "4寸升高套件，Chevy K10 专用"
+    },
+    "INSTALL-KIT-FJ40": {
+      "base_price": 10.01,
+      "quantity_threshold": 10,
+      "percentage_discount": 0.05,
+      "inventory_level": 40,
+      "low_stock_threshold": 10,
+      "lead_time_days": 3,
+      "description": "FJ40 安装配件包"
     }
   },
   "loyalty_tiers": {

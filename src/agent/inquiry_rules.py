@@ -9,7 +9,7 @@ from typing import List, Optional
 
 # 零件类别关键词（顺序即多SKU报价中的行顺序）
 PART_TYPE_KEYWORDS = {
-    "body_panels": ["车身面板", "车身", "面板", "body panel"],
+    "body_panels": ["车身面板", "车身", "面板", "body panel", "宽体"],
     "exhaust": ["排气", "exhaust"],
     "brake": ["刹车", "制动", "brake"],
     "suspension": ["悬挂", "悬架", "避震", "升高", "lift kit", "suspension"],
@@ -22,9 +22,13 @@ REPURCHASE_KEYWORDS = [
 ]
 
 
+CUSTOMER_ID_PATTERN = re.compile(r"(?<![A-Za-z0-9])([A-Z]\d{3}|cust_\d{3})(?![A-Za-z0-9])")
+
+
 def extract_customer_id(text: str) -> Optional[str]:
-    """客户编号格式：1个大写字母+3位数字，如 B204（前后不能紧跟字母或数字）"""
-    match = re.search(r"(?<![A-Za-z0-9])([A-Z]\d{3})(?![A-Za-z0-9])", text)
+    """客户编号格式：1个大写字母+3位数字（如 B204），或 cust_ 加3位数字（如 cust_001）。
+    前后不能紧跟字母或数字。"""
+    match = CUSTOMER_ID_PATTERN.search(text)
     return match.group(1) if match else None
 
 

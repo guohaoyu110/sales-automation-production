@@ -7,6 +7,8 @@ from typing import TypedDict, List, Optional, Dict, Any
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 
+from src.tools.schemas import ToolResult
+
 
 class VehicleParams(BaseModel):
     """车辆参数提取结果"""
@@ -93,7 +95,7 @@ class AgentState(TypedDict):
     matched_parts: List[Dict[str, Any]]  # 匹配的SKU列表
     quote_summary: Dict[str, Any]        # 报价计算结果
     customer_history: Optional[Dict[str, Any]]  # 客户历史数据
-    route_decision: str                  # 路由结果: "normal_quote" | "ask_followup" | "human_approval" | "tech_review"
+    route_decision: str                  # 路由结果: "normal_quote" | "ask_followup" | "human_approval" | "tech_review" | "analysis_report"
     execution_trace: List[str]           # 供前端展示的步骤执行轨迹
     final_output: str                    # 最终生成的报价单/追问话术/转人工摘要
     # 注意：LangGraph只保留这里声明过的字段，节点写入未声明的字段会被丢弃
@@ -107,6 +109,15 @@ class AgentState(TypedDict):
     inventory_status: Dict[str, Any]     # 库存汇总
     price_calculation: Dict[str, Any]    # 价格汇总（原价、系统建议价、客户期望价、折扣率）
     review_record: Optional[Dict[str, Any]]  # 人工审批/技师复核的结论（转人工后由人填写）
+    # 第二阶段新增
+    task_type: Optional[str]             # Router 判定的任务类型（TaskType 的值），如 "standard_quote"
+    mode: Optional[str]                  # 执行模式："workflow" 或 "agent"
+    routing_reasons: List[str]           # Router 命中的规则说明
+    tool_results: List[ToolResult]       # agent 分支的工具调用结果
+    agent_output: Optional[Dict[str, Any]]  # agent 通过输出 Schema 校验后的结果
+    status: str                          # running | completed | degraded | waiting_review | waiting_takeover | failed
+    failure: Optional[str]               # 失败或转接管的原因，无失败时为 None
+    trace_events: List[Dict[str, Any]]   # 工作流追踪事件（节点、迁移、路由、失败），见 src/tracing/tracer.py
 
 
 # 路由决策常量
@@ -116,6 +127,7 @@ class RouteDecision:
     ASK_FOLLOWUP = "ask_followup"      # 参数缺失追问
     HUMAN_APPROVAL = "human_approval"  # 人工审批
     TECH_REVIEW = "tech_review"        # 技师复核
+    ANALYSIS_REPORT = "analysis_report"  # 客户分析报告（agent 分支，任务 4.6）
 
 
 # 业务常量（后续可移到配置）
@@ -158,8 +170,40 @@ def create_initial_state(inquiry_text: str) -> AgentState:
         "line_items": [],
         "inventory_status": {},
         "price_calculation": {},
-        "review_record": None
+        "review_record": None,
+        "task_type": None,
+        "mode": None,
+        "routing_reasons": [],
+        "tool_results": [],
+        "agent_output": None,
+        "status": "running",
+        "failure": None,
+        "trace_events": [],
     }
+
+
+def serialize_state(state: AgentState) -> Dict[str, Any]:
+    """
+    把工作流状态转换为 JSON 兼容的字典。
+    VehicleParams 与 ToolResult 转为 dict；其余字段直接保存（它们已是 JSON 类型）。
+    """
+    data: Dict[str, Any] = {}
+    for key, value in state.items():
+        if key == "extracted_params":
+            data[key] = value.model_dump(mode="json")
+        elif key == "tool_results":
+            data[key] = [result.model_dump(mode="json") for result in value]
+        else:
+            data[key] = value
+    return data
+
+
+def deserialize_state(data: Dict[str, Any]) -> AgentState:
+    """serialize_state 的逆操作：把 VehicleParams 与 ToolResult 还原为 Pydantic 对象。"""
+    state = dict(data)
+    state["extracted_params"] = VehicleParams.model_validate(data["extracted_params"])
+    state["tool_results"] = [ToolResult.model_validate(item) for item in data.get("tool_results", [])]
+    return state  # type: ignore[return-value]
 
 
 if __name__ == "__main__":

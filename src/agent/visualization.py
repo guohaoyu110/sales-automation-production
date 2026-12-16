@@ -59,14 +59,16 @@ class ExecutionVisualizer:
             RouteDecision.NORMAL_QUOTE: "#4CAF50",      # 绿色
             RouteDecision.ASK_FOLLOWUP: "#FFC107",      # 黄色
             RouteDecision.TECH_REVIEW: "#FF9800",       # 橙色
-            RouteDecision.HUMAN_APPROVAL: "#F44336"     # 红色
+            RouteDecision.HUMAN_APPROVAL: "#F44336",    # 红色
+            RouteDecision.ANALYSIS_REPORT: "#3F51B5"    # 靛蓝
         }
         
         self.route_icons = {
             RouteDecision.NORMAL_QUOTE: "✅",
             RouteDecision.ASK_FOLLOWUP: "❓",
             RouteDecision.TECH_REVIEW: "🔧",
-            RouteDecision.HUMAN_APPROVAL: "👥"
+            RouteDecision.HUMAN_APPROVAL: "👥",
+            RouteDecision.ANALYSIS_REPORT: "📊"
         }
     
     # 节点执行顺序（与graph.py中的状态图一致）
@@ -342,7 +344,8 @@ class ExecutionVisualizer:
             RouteDecision.NORMAL_QUOTE: "正常报价流程",
             RouteDecision.ASK_FOLLOWUP: "参数缺失，需要追问",
             RouteDecision.TECH_REVIEW: "置信度过低，转技师复核",
-            RouteDecision.HUMAN_APPROVAL: "折扣超限，转人工审批"
+            RouteDecision.HUMAN_APPROVAL: "折扣超限，转人工审批",
+            RouteDecision.ANALYSIS_REPORT: "客户分析，由分析 Agent 生成报告"
         }
         
         description = route_descriptions.get(route_decision, "未知决策")
