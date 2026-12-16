@@ -174,6 +174,35 @@ def test_free_text_tokens_that_are_not_codes_are_not_checked():
     assert output["main_part"] == "BP-FJ40-78"
 
 
+# ---- code_sources: the tools that returned each code (task 4.18) ----------------
+
+def test_code_sources_lists_every_successful_tool_that_carries_the_code_once():
+    # RAD-LS3-FJ60 is in the fitment output and in the manual snippet. fitment_lookup is called twice.
+    fitment = _result("fitment_lookup", {"found": True, "part_number": "RAD-LS3-FJ60"})
+    text = _json(main_part="RAD-LS3-FJ60", accessories=[])
+    output = validate_technician_prefill(text, [fitment, MANUAL_CODE_RESULT, fitment])
+
+    assert output["code_sources"] == {"RAD-LS3-FJ60": ["fitment_lookup", "manual_search"]}
+
+
+def test_code_sources_skips_a_failed_tool_that_names_the_code():
+    failed = ToolResult.failure("manual_search", "ToolTimeout", "BP-FJ40-78 search timed out")
+    text = _json(main_part="BP-FJ40-78", accessories=[])
+    output = validate_technician_prefill(text, [failed, FITMENT_OK])
+
+    assert output["code_sources"] == {"BP-FJ40-78": ["fitment_lookup"]}
+
+
+def test_code_sources_holds_only_tool_names_and_codes():
+    text = _json(main_part="BP-FJ40-78", accessories=["RAD-LS3-FJ60"], findings=["参考 RAD-LS3-FJ60"])
+    output = validate_technician_prefill(text, [FITMENT_OK, MANUAL_CODE_RESULT])
+
+    assert output["code_sources"] == {"BP-FJ40-78": ["fitment_lookup"], "RAD-LS3-FJ60": ["manual_search"]}
+    assert json.loads(json.dumps(output)) == output
+    # The manual snippet text is not stored, only the tool name.
+    assert "散热器" not in json.dumps(output["code_sources"], ensure_ascii=False)
+
+
 # ---- analysis completion ------------------------------------------------------
 
 def test_analysis_completion_uses_the_report_generation_result():
