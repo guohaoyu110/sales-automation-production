@@ -38,6 +38,171 @@ def technician_request_texts(result: Dict[str, Any], threshold: Optional[float] 
     return warning, delta
 
 
+RUN_PATH_WORKFLOW = "工作流"
+RUN_PATH_TECH_ASSIST = "工作流 + Agent（技师复核助手）"
+RUN_PATH_ANALYSIS = "Agent（客户分析）"
+
+AGENT_STATUS_TEXT = {"completed": "完成", "degraded": "降级", "waiting_takeover": "转人工"}
+AGENT_NO_CHANGE_LINE = "本次 Agent 没有修改路由、价格、折扣或库存。"
+AGENT_PHASE_TEXT = {"agent": "模型调用", "degrade": "降级模板"}
+
+
+def run_path_label(result: Dict[str, Any]) -> str:
+    """The run path shown at the top of the result area (task 4.17). Reads the state; does not recompute routing.
+
+    - Customer analysis: the route is analysis_report.
+    - Workflow with the technician assistant: agent_output is set. This also covers a case the technician
+      has confirmed, after which the route is normal_quote, because the assistant still ran for that case.
+    - Workflow only: no agent ran.
+    """
+    if result.get("route_decision") == RouteDecision.ANALYSIS_REPORT:
+        return RUN_PATH_ANALYSIS
+    if result.get("agent_output") is not None:
+        return RUN_PATH_TECH_ASSIST
+    return RUN_PATH_WORKFLOW
+
+
+TECH_FORM_TITLE_AGENT = "Agent 预填（已校验）"
+TECH_FORM_TITLE_DEFAULT = "系统默认值（Agent 未完成）"
+
+# Source of each number in the customer analysis report. report_generation fills the template from
+# its input, and the input is the sales_analysis output (metrics) and the customer_history output (name, tier).
+ANALYSIS_SOURCE_ROWS = [
+    {"报告中的内容": "订单数", "来源工具": "sales_analysis"},
+    {"报告中的内容": "累计金额", "来源工具": "sales_analysis"},
+    {"报告中的内容": "平均订单金额、平均单价、首单与最近一单日期、高频零件、复购间隔",
+     "来源工具": "sales_analysis"},
+    {"报告中的内容": "客户名称、客户等级", "来源工具": "customer_history"},
+    {"报告中的内容": "报告标题与排版", "来源工具": "report_generation"},
+]
+
+
+def technician_prefill_completed(result: Dict[str, Any]) -> bool:
+    """True when the technician assistant completed and its prefill passed validation (task 4.18)."""
+    output = result.get("agent_output") or {}
+    return output.get("status") == "completed" and (output.get("result") or {}).get("kind") == "technician_prefill"
+
+
+def technician_degradation_reason(result: Dict[str, Any]) -> Optional[str]:
+    """Why the technician form shows system defaults. None when the Agent prefill is used.
+
+    The reason is the failure recorded in agent_output. If none is recorded, it is the first trace
+    line that mentions the failure.
+    """
+    if technician_prefill_completed(result):
+        return None
+    output = result.get("agent_output")
+    if output is None:
+        return "本次没有运行技师复核助手"
+    failure = output.get("failure")
+    if failure:
+        text = f"{failure.get('error_type', '未知')}（节点 {failure.get('node', '未知')}）"
+        return f"{text}：{failure['message']}" if failure.get("message") else text
+    for line in result.get("execution_trace") or []:
+        if any(word in line for word in ("降级", "接管", "失败")):
+            return line
+    return "原因未记录"
+
+
+def technician_source_rows(result: Dict[str, Any]) -> list:
+    """配件代码 → 来源工具 rows for the prefilled main part and accessories. Empty unless the Agent prefill is used."""
+    if not technician_prefill_completed(result):
+        return []
+    prefill = result["agent_output"]["result"]
+    sources = prefill.get("code_sources") or {}
+    named = []
+    if prefill.get("main_part"):
+        named.append(("主零件", prefill["main_part"]))
+    named += [("配件", code) for code in prefill.get("accessories") or []]
+    return [
+        {"配件代码": code, "建议用途": use, "来源工具": "、".join(sources.get(code) or ["未记录"])}
+        for use, code in named
+    ]
+
+
+def analysis_tool_line(agent_output: Dict[str, Any]) -> str:
+    """Tools the analysis run called, from agent_output["tool_log"], in call order, each name once."""
+    names = list(dict.fromkeys(entry.get("tool_name") for entry in agent_output.get("tool_log") or []))
+    if not names:
+        return "本次没有调用工具"
+    return "本次调用的工具（按调用顺序）：" + " → ".join(names)
+
+
+def agent_transition_line(transitions: list) -> str:
+    """Node names in the order they were entered, e.g. agent_model → tool_exec → agent_model → finalize."""
+    nodes = [transition["to"] for transition in transitions]
+    return " → ".join(nodes) if nodes else "无"
+
+
+def _cell(value: Any) -> str:
+    """Table cells are text, so a mix of numbers and missing values does not break the table."""
+    return "—" if value is None else str(value)
+
+
+def agent_model_rows(model_calls: list) -> list:
+    """One row per model call, from agent_output["model_calls"]."""
+    return [
+        {
+            "尝试": _cell(call.get("attempt")),
+            "结果": "成功" if call.get("status") == "ok" else "失败",
+            "耗时 (ms)": _cell(call.get("latency_ms")),
+            "提示 tokens": _cell(call.get("prompt_tokens")),
+            "输出 tokens": _cell(call.get("completion_tokens")),
+            "请求工具数": _cell(call.get("tool_calls", 0)),
+            "错误类型": _cell(call.get("error_type")),
+        }
+        for call in model_calls
+    ]
+
+
+def agent_tool_rows(tool_log: list) -> list:
+    """One row per tool call, from agent_output["tool_log"]. Degrade-step calls are included, marked as such."""
+    return [
+        {
+            "序号": _cell(entry.get("seq")),
+            "工具": _cell(entry.get("tool_name")),
+            "结果": "成功" if entry.get("ok") else "失败",
+            "耗时 (ms)": _cell(entry.get("duration_ms")),
+            "错误类型": _cell(entry.get("error_type")),
+            "来源": AGENT_PHASE_TEXT.get(entry.get("phase"), _cell(entry.get("phase"))),
+        }
+        for entry in tool_log
+    ]
+
+
+def render_run_path(result: Dict[str, Any]) -> None:
+    """Run path label and the routing reasons from the state (task 4.17)."""
+    st.info(f"**本次路径：{run_path_label(result)}**")
+    reasons = result.get("routing_reasons") or []
+    if reasons:
+        st.markdown("\n".join(f"- {reason}" for reason in reasons))
+
+
+def _rows_or_note(rows: list, empty_text: str) -> None:
+    if rows:
+        st.table(rows)
+    else:
+        st.info(empty_text)
+
+
+def render_agent_panel(agent_output: Dict[str, Any]) -> None:
+    """Agent detail panel, collapsed by default. Every value comes from agent_output (task 4.17)."""
+    with st.expander("🤖 Agent 详情", expanded=False):
+        status = agent_output.get("status")
+        elapsed = agent_output.get("elapsed_ms") or 0
+        st.markdown(f"**状态**：{AGENT_STATUS_TEXT.get(status, status or '未知')}（耗时 {elapsed:.0f} ms）")
+        failure = agent_output.get("failure")
+        if failure:
+            st.caption(f"原因：{failure.get('error_type', '未知')}（节点 {failure.get('node', '未知')}）")
+
+        st.markdown("**模型调用**")
+        _rows_or_note(agent_model_rows(agent_output.get("model_calls") or []), "本次没有模型调用")
+        st.markdown("**工具调用**")
+        _rows_or_note(agent_tool_rows(agent_output.get("tool_log") or []), "本次没有工具调用")
+        st.markdown(f"**状态迁移**：{agent_transition_line(agent_output.get('transitions') or [])}")
+        st.caption(AGENT_NO_CHANGE_LINE)
+
+
 class BusinessOutputDisplay:
     """业务输出展示器"""
     
@@ -107,6 +272,8 @@ class BusinessOutputDisplay:
             
             # 创建标题卡片
             self._create_output_header(style, route_decision)
+            if route_decision == RouteDecision.ANALYSIS_REPORT:
+                self._analysis_tool_lines(result)
             
             # 显示原始询盘
             self._display_original_inquiry(inquiry, result)
@@ -171,7 +338,7 @@ class BusinessOutputDisplay:
 
             col1, col2 = st.columns(2)
             col1.metric("⏱️ 预计节省人工耗时", f"~{saved:.0f} 分钟",
-                        help=f"按人工处理一单约{self.MANUAL_MINUTES}分钟估算，减去本次Agent处理耗时")
+                        help=f"按人工处理一单约{self.MANUAL_MINUTES}分钟估算，减去本次系统处理耗时")
             col2.metric("🧩 提取参数完整度", f"{completeness:.0%}",
                         help="关键参数：品牌、型号、零件类型（排气系统另需发动机型号）；老客户复购按历史订单视为完整")
     
@@ -188,7 +355,7 @@ class BusinessOutputDisplay:
                 st.caption(f"审批意见（内部）：{review['comment']}")
         elif review.get("type") == "technician":
             st.success(f"✅ {review['reviewer']} 已完成技术复核：{review['conclusion_text']}。"
-                       "Agent已按技师确认的零件完成库存、价格和折扣检查，生成正式报价单。")
+                       "系统已按技师确认的零件完成库存、价格和折扣检查，生成正式报价单。")
         elif result.get("is_repurchase"):
             st.success("⚡ 老客户复购：已按历史订单SKU和客户等级价生成快速报价")
         elif result.get("installation_prerequisites"):
@@ -248,10 +415,17 @@ class BusinessOutputDisplay:
         self._technician_form(result)
 
     def _technician_form(self, result: Dict[str, Any]):
-        """技师复核表单：提交后Agent继续执行库存/价格/折扣节点并生成最终输出"""
+        """技师复核表单：提交后系统继续执行库存/价格/折扣节点并生成最终输出"""
         st.markdown("---")
-        st.subheader("🧑‍🔧 技师复核（人工节点）")
-        st.caption("技师确认可安装后，Agent会按选定零件继续执行库存、价格、折扣检查，并生成正式报价单。")
+        st.subheader(TECH_FORM_TITLE_AGENT if technician_prefill_completed(result) else TECH_FORM_TITLE_DEFAULT)
+        reason = technician_degradation_reason(result)
+        if reason:
+            st.warning(f"降级原因：{reason}")
+        st.caption("技师确认可安装后，系统会按选定零件继续执行库存、价格、折扣检查，并生成正式报价单。")
+        source_rows = technician_source_rows(result)
+        if source_rows:
+            st.caption("配件代码 → 来源工具：本次运行中输出包含该代码的成功工具。下表代码是 Agent 的预填值，不随下方选择框变化。")
+            st.table(source_rows)
 
         parts = human_review.candidate_parts()
         part_numbers = [p["part_number"] for p in parts]
@@ -319,10 +493,10 @@ class BusinessOutputDisplay:
         self._manager_form(result)
 
     def _manager_form(self, result: Dict[str, Any]):
-        """销售经理审批表单：提交后Agent按批准的成交价生成正式报价单"""
+        """销售经理审批表单：提交后系统按批准的成交价生成正式报价单"""
         st.markdown("---")
         st.subheader("👔 销售经理审批（人工节点）")
-        st.caption("提交审批结论后，Agent会按选定的成交价生成正式报价单。")
+        st.caption("提交审批结论后，系统会按选定的成交价生成正式报价单。")
 
         options = human_review.manager_price_options(result)
         original = (result.get("price_calculation") or {}).get("original_price", 0.0)
@@ -353,6 +527,16 @@ class BusinessOutputDisplay:
         if status == "degraded":
             st.warning("报告为降级版本：只包含销售分析工具计算的确定性指标，需要人工确认。")
         st.markdown(final_output)
+        st.caption("报告中数字的来源工具")
+        st.table(ANALYSIS_SOURCE_ROWS)
+
+    def _analysis_tool_lines(self, result: Dict[str, Any]):
+        """Under the report title: the tools the analysis run called, and where the metrics came from (task 4.18)."""
+        if result.get("status") == "waiting_takeover":
+            return
+        st.caption(analysis_tool_line(result.get("agent_output") or {}))
+        if result.get("status") == "degraded":
+            st.caption("指标来自降级步骤调用的 customer_history 和 sales_analysis。")
 
     def _format_quote_for_display(self, content: str) -> str:
         """格式化报价单用于显示"""

@@ -12,6 +12,9 @@ Two rules keep the agent from creating business results:
   longer code. The match ignores the keys of the output and the echoed manual_search query, because
   the model wrote that query itself. Invented codes are rejected.
 - Manual references must name a document the search returned.
+
+An accepted prefill also carries code_sources: each checked code mapped to the names of the
+successful tools whose output contains it. Only names are kept, never the tool output.
 """
 
 import json
@@ -80,21 +83,42 @@ def _collect_strings(node: Any, out: list[str]) -> None:
         out.append(node)
 
 
+def _result_texts(result: ToolResult) -> list[str]:
+    """The evidence strings of one successful tool result. A failed result has none."""
+    if not result.ok or result.output is None:
+        return []
+    output = result.output
+    if result.tool_name == "manual_search":
+        output = {key: value for key, value in output.items() if key != "query"}
+    texts: list[str] = []
+    _collect_strings(output, texts)
+    return texts
+
+
 def evidence_texts(tool_results: list[ToolResult]) -> list[str]:
     """Every string value in every successful tool output of the run, keys excluded.
 
     The manual_search "query" is left out. The search echoes the model's own query, so a
     code the model typed there would otherwise count as evidence.
     """
-    texts: list[str] = []
+    return [text for result in tool_results for text in _result_texts(result)]
+
+
+def code_sources_map(codes: list[str], tool_results: list[ToolResult]) -> dict[str, list[str]]:
+    """For each code, the names of the successful tools whose output contains it verbatim.
+
+    Names are in call order and each name appears once. Only the names are kept, not the output.
+    A failed tool never counts. Every code that passed the validator has at least one name here.
+    """
+    sources: dict[str, list[str]] = {code: [] for code in codes}
     for result in tool_results:
-        if not result.ok or result.output is None:
+        texts = _result_texts(result)
+        if not texts:
             continue
-        output = result.output
-        if result.tool_name == "manual_search":
-            output = {key: value for key, value in output.items() if key != "query"}
-        _collect_strings(output, texts)
-    return texts
+        for code in codes:
+            if is_verbatim_in(code, texts) and result.tool_name not in sources[code]:
+                sources[code].append(result.tool_name)
+    return sources
 
 
 def is_verbatim_in(code: str, texts: list[str]) -> bool:
@@ -196,7 +220,11 @@ def validate_technician_prefill(text: str | None, tool_results: list[ToolResult]
         if not any(document in ref for document in documents):
             raise OutputValidationError("manual reference does not name a document returned by manual_search")
 
-    return {"kind": "technician_prefill", **prefill.model_dump()}
+    return {
+        "kind": "technician_prefill",
+        **prefill.model_dump(),
+        "code_sources": code_sources_map(codes, tool_results),
+    }
 
 
 def validate_analysis_completion(text: str | None, tool_results: list[ToolResult]) -> dict[str, Any]:

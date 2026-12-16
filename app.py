@@ -26,7 +26,7 @@ if PROJECT_ROOT not in sys.path:
 
 try:
     from src.agent.graph import process_inquiry
-    from src.agent.output_display import get_display
+    from src.agent.output_display import get_display, render_agent_panel, render_run_path
     from src.agent.state import RouteDecision
     from src.agent.visualization import get_visualizer
     from src.utils.config_manager import get_config
@@ -244,6 +244,9 @@ else:
             if "error" in result:
                 st.error(f"❌ 处理失败: {result['error']}")
             else:
+                render_run_path(result["result"])
+                if result["result"].get("agent_output") is not None:
+                    render_agent_panel(result["result"]["agent_output"])
                 try:
                     visualizer = get_visualizer()
                     if visualizer:
@@ -263,7 +266,7 @@ else:
                 review = result["result"].get("review_record") or {}
                 if review:
                     who = "销售经理审批" if review.get("type") == "manager" else "技师复核"
-                    st.info(f"**人工节点**: 👤 {review.get('reviewer', '')}已完成{who}，Agent已继续处理并生成最终输出")
+                    st.info(f"**人工节点**: 👤 {review.get('reviewer', '')}已完成{who}，系统已继续处理并生成最终输出")
                 if route == RouteDecision.NORMAL_QUOTE:
                     st.success(f"**路由决策**: ✅ 正常报价{'（人工审批/复核后）' if review else ''}")
                 elif route == RouteDecision.ASK_FOLLOWUP:
