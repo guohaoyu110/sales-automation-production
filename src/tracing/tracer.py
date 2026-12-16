@@ -94,6 +94,10 @@ class Tracer:
         self._add({"kind": "tool_call", "node": node, "tool": tool, "args_summary": args_summary,
                    "ok": ok, "error_type": error_type, "duration_ms": duration_ms})
 
+    def tool_reused(self, *, node: str, tool: str, args_summary: str) -> None:
+        """A repeat of an earlier successful call. Its stored result was returned; nothing was executed."""
+        self._add({"kind": "tool_reused", "node": node, "tool": tool, "args_summary": args_summary})
+
     def failure(self, *, node: str, error_type: str, message: str,
                 extraction_mode: Optional[str] = None) -> None:
         event: dict[str, Any] = {"kind": "failure", "node": node, "error_type": error_type,

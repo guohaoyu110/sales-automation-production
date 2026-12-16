@@ -48,6 +48,13 @@ def _ms(value: Optional[float]) -> str:
     return "-" if value is None else f"{value:.1f}"
 
 
+def _agent_outcomes_cell(report: Dict[str, Any]) -> str:
+    """'completed / degraded / takeover' counts for the cases that ran an agent (task 8.9)."""
+    outcomes = report.get("agent_outcomes") or {}
+    return (f"{outcomes.get('completed', 0)} / {outcomes.get('degraded', 0)} / "
+            f"{outcomes.get('waiting_takeover', 0)}")
+
+
 def render_markdown(report: Dict[str, Any]) -> str:
     lines = [f"# Offline evaluation report: {report['run_name']}", ""]
     lines += [
@@ -58,6 +65,7 @@ def render_markdown(report: Dict[str, Any]) -> str:
         f"| Extraction mode | {_cell(report['extraction_mode'])} |",
         f"| Agent model mode | {_cell(report['agent_model_mode'])} |",
         f"| Agent model name | {_cell(report['agent_model_name'])} |",
+        f"| Completion token limit (LLM_MAX_TOKENS) | {_cell(report.get('completion_token_limit'))} |",
         f"| Started (UTC) | {_cell(report['started_at'])} |",
         f"| Finished (UTC) | {_cell(report['finished_at'])} |",
         f"| Cases | {report['n_cases']} |",
@@ -83,6 +91,8 @@ def render_markdown(report: Dict[str, Any]) -> str:
         f"| Routing accuracy (task type) | {_rate(report['routing_accuracy'])} | {report['routing_accuracy']['n']} |",
         f"| Route label match (phase 1) | {_rate(report['route_label_match'])} | {report['route_label_match']['n']} |",
         f"| Task completion rate | {_rate(report['task_completion_rate'])} | {report['task_completion_rate']['n']} |",
+        f"| Agent runs: completed / degraded / takeover | {_agent_outcomes_cell(report)} "
+        f"| {report.get('agent_outcomes', {}).get('n', 0)} |",
         f"| Tool selection accuracy (cases with expected tools) | {_rate(report['tool_selection_accuracy'])} "
         f"| {report['tool_selection_accuracy']['n']} |",
         f"| Average tool calls per case | {average_calls['value']:.2f} | {average_calls['n']} |",
@@ -108,15 +118,16 @@ def render_markdown(report: Dict[str, Any]) -> str:
         "## Per-case results",
         "",
         "| ID | Inquiry | Expected task type | Actual task type | Expected route | Actual route "
-        "| Expected status | Actual status | Tool calls | Expected tools | Actual tools | Extraction "
-        "| Extraction failure |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Expected status | Actual status | Agent status | Tool calls | Expected tools | Actual tools "
+        "| Extraction | Extraction failure |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for case in report["cases"]:
         lines.append(
             f"| {case['id']} | {_cell(case['inquiry'])} | {_cell(case['expected_task_type'])} "
             f"| {_cell(case['actual_task_type'])} | {_cell(case['phase1_route'])} | {_cell(case['actual_route'])} "
-            f"| {_cell(case['expected_status'])} | {_cell(case['actual_status'])} | {case['tool_calls']} "
+            f"| {_cell(case['expected_status'])} | {_cell(case['actual_status'])} "
+            f"| {_cell(case.get('agent_status') or 'no agent')} | {case['tool_calls']} "
             f"| {_cell(case['expected_tools'])} | {_cell(case['called_tools'])} | {_cell(case['extraction'])} "
             f"| {_extraction_failure_cell(case.get('extraction_failure'))} |"
         )

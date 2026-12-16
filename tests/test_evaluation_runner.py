@@ -319,3 +319,50 @@ def test_field_issue_is_recorded_but_is_not_labelled_as_a_fallback():
     assert runner.extraction_failure_of([field_issue]) is not None
     assert runner.extraction_fell_back([field_issue]) is False
     assert runner.extraction_fell_back([rule_fallback]) is True
+
+
+def _stub_nonstandard_run(monkeypatch, agent_status):
+    """process_inquiry stub for case 9: the workflow reaches waiting_review, and the agent has the given status."""
+    def fake_process(inquiry, agent_runtime=None):
+        return {
+            "task_type": "nonstandard_review", "route_decision": "tech_review", "status": "waiting_review",
+            "trace_events": [], "failure": None,
+            "agent_output": {"status": agent_status, "tool_log": [], "model_calls": [], "tool_calls_used": 6},
+        }
+
+    monkeypatch.setattr(runner, "process_inquiry", fake_process)
+    case = next(c for c in PHASE1_CASES if c.id == 9)
+    return runner.run_case(case, None, real_model=False)
+
+
+def test_degraded_agent_run_is_not_counted_as_completed(monkeypatch):
+    row = _stub_nonstandard_run(monkeypatch, "degraded")
+
+    assert row["agent_status"] == "degraded"
+    assert row["completion"] == "degraded"
+    assert row["task_completed"] is False
+    mismatch = [item for item in runner._mismatches(row) if item["check"] == "task_completion"]
+    assert mismatch == [{"id": 9, "check": "task_completion", "expected": "waiting_review",
+                         "actual": "waiting_review (agent degraded)"}]
+
+
+def test_completed_agent_run_counts_as_completed(monkeypatch):
+    row = _stub_nonstandard_run(monkeypatch, "completed")
+
+    assert row["completion"] == "completed"
+    assert row["task_completed"] is True
+
+
+def test_agent_outcomes_count_completed_degraded_and_takeover(monkeypatch):
+    degraded = _stub_nonstandard_run(monkeypatch, "degraded")
+    completed = _stub_nonstandard_run(monkeypatch, "completed")
+    takeover = _stub_nonstandard_run(monkeypatch, "waiting_takeover")
+
+    summary = runner.summarize([degraded, completed, takeover], extraction_mode="rule",
+                               agent_model_name="none", agent_model_mode="stub")
+
+    assert summary["agent_outcomes"] == {
+        "definition": summary["agent_outcomes"]["definition"],
+        "n": 3, "completed": 1, "degraded": 1, "waiting_takeover": 1,
+    }
+    assert summary["task_completion_rate"]["correct"] == 1

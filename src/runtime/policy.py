@@ -1,6 +1,6 @@
 """Limits and tool allowlists for the Agent_Subgraph (Requirements 2.2, 2.3, 6.1).
 
-Defaults follow the spec: 5 tool calls per run, 10 s per tool call, 45 s per run,
+Defaults: 6 tool calls per run (the 4 planned lookups plus 2 spare), 10 s per tool call, 45 s per run,
 30 s per model call, and up to 2 retries on timeout or 5xx.
 """
 
@@ -38,7 +38,7 @@ class RunDeadlineExceeded(Exception):
 
 @dataclass(frozen=True)
 class AgentPolicy:
-    max_tool_calls: int = 5
+    max_tool_calls: int = 6
     tool_timeout_s: float = 10.0
     run_timeout_s: float = 45.0
     model_timeout_s: float = 30.0

@@ -114,8 +114,8 @@ class AgentSubState(TypedDict):
 
 | 节点 | 作用 | 出边 |
 |---|---|---|
-| agent_model | 调用模型，携带允许工具的 Schema | 有工具调用且预算未用尽 → tool_exec；输出通过校验 → finalize；预算用尽或超时 → degrade；失败（重试后）→ degrade |
-| tool_exec | 校验参数、执行工具（单次 10 秒超时）、把结果或错误追加到消息 | 未超时 → agent_model；整次超时 → degrade |
+| agent_model | 调用模型。预算未用尽且上一回合不全是重复调用时携带允许工具的 Schema；预算已用尽，或上一回合全是重复调用时，不携带，只允许一次最终回合 | 有工具调用且预算未用尽 → tool_exec；输出通过校验 → finalize；预算已用尽且最终回合仍请求工具或输出未通过校验 → degrade；超时 → degrade；失败（重试后）→ degrade |
+| tool_exec | 校验参数、执行工具（单次 10 秒超时）、把结果或错误追加到消息。同一工具同一参数且已成功的调用直接返回已有结果，不执行、不计数 | 未超时 → agent_model；整次超时 → degrade |
 | finalize | 保存 final，状态设为 completed | END |
 | degrade | 调用确定性模板生成降级结果，状态设为 degraded | 模板成功 → END；失败 → takeover |
 | takeover | 创建 Takeover_Task，状态设为 waiting_takeover | END |
@@ -300,9 +300,9 @@ modifications    id PK, make, model, original_engine, common_swaps JSON, notes
 
 ### Property 3: 调用预算
 
-*For any* 任一 Agent 运行的工具调用次数 SHALL NOT 超过配置上限。
+*For any* 任一 Agent 运行，实际执行的工具调用次数 SHALL NOT 超过配置上限（默认 6）。预算用尽后，模型只能在不携带工具 Schema 的回合中给出最终结果；该回合中请求的工具 SHALL NOT 被执行。
 
-**Validates: Requirements 2.3**
+**Validates: Requirements 2.3, 2.8**
 
 ### Property 4: 参数校验先于执行
 
@@ -360,7 +360,7 @@ modifications    id PK, make, model, original_engine, common_swaps JSON, notes
 
 ## Testing Strategy
 
-- **单元测试**（pytest，SQLite，fakeredis）：Router（规则表驱动，含优先级用例）、工具输入输出模型、sales_analysis 的计算（用已知订单验证）、Agent 子图（用脚本化的假模型覆盖：正常结束、工具调用后结束、参数错误、允许列表外调用、预算用尽、超时、输出校验失败）、Tracer、状态序列化。
+- **单元测试**（pytest，SQLite，fakeredis）：Router（规则表驱动，含优先级用例）、工具输入输出模型、sales_analysis 的计算（用已知订单验证）、Agent 子图（用脚本化的假模型覆盖：正常结束、工具调用后结束、参数错误、允许列表外调用、预算用尽后的最终回合、重复调用、超时、输出校验失败）、Tracer、状态序列化。
 - **契约测试**：同一组断言在 MockDataSource 与 HttpDataSource（business_api）上运行。
 - **接口测试**（TestClient）：提交、追问、审批、复核、接管、鉴权、输入校验、503、410、401、422。
 - **后端等价测试**：同一组询盘分别在 local 与 mcp 下运行，比较路由与金额。

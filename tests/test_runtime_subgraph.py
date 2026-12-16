@@ -14,12 +14,15 @@ import pytest
 from src.runtime.model import ModelServerError, ModelTimeoutError
 from src.runtime.policy import AgentPolicy, allowed_tools_for
 from src.runtime.subgraph import run_agent
-from runtime_support import FakeClock, ScriptedModel, ToolRecorder, reply
+from runtime_support import FakeClock, ScriptedModel, ToolRecorder, reply, tool_outputs
 
 INQUIRY = "丰田FJ40的车身面板，改装 LS3 发动机"
 VEHICLE = "toyota fj40 1978，零件 body_panels，数量 1"
 
 FJ40_FITMENT = ("fitment_lookup", {"make": "toyota", "model": "fj40", "year": 1978, "part_type": "body_panels"})
+# Same tool with different arguments, so each is a distinct call (not a repeat).
+FJ40_1979 = ("fitment_lookup", {"make": "toyota", "model": "fj40", "year": 1979, "part_type": "body_panels"})
+FJ40_1980 = ("fitment_lookup", {"make": "toyota", "model": "fj40", "year": 1980, "part_type": "body_panels"})
 FINAL_EMPTY = json.dumps({"main_part": None, "accessories": [], "findings": [], "manual_refs": [], "notes": ""})
 FINAL_BP = json.dumps(
     {"main_part": "BP-FJ40-78", "accessories": [], "findings": ["适配置信度较高"], "manual_refs": [], "notes": ""},
@@ -69,7 +72,7 @@ def last_reason(result, to_node: str) -> str:
 
 def test_defaults_match_the_spec():
     policy = AgentPolicy()
-    assert policy.max_tool_calls == 5
+    assert policy.max_tool_calls == 6
     assert policy.tool_timeout_s == 10.0
     assert policy.run_timeout_s == 45.0
     assert policy.model_timeout_s == 30.0
@@ -168,34 +171,99 @@ def test_disallowed_tool_is_not_executed_and_counts_toward_budget():
     assert result.status == "completed"
 
 
-def test_rejected_calls_count_toward_budget_and_stop_further_execution():
+def test_rejected_calls_count_toward_budget_and_later_calls_are_not_executed():
     disallowed = ("customer_history", {"customer_id": "B204"})
     policy = AgentPolicy(max_tool_calls=2)
     result, model, invoker = run_nonstandard(
-        [reply(tool_calls=[FJ40_FITMENT, disallowed, FJ40_FITMENT])], policy=policy,
+        [reply(tool_calls=[FJ40_FITMENT, disallowed, FJ40_1979]), reply(FINAL_EMPTY)], policy=policy,
     )
 
-    assert invoker.calls == ["fitment_lookup"]  # the third call is never attempted
+    assert invoker.calls == ["fitment_lookup"]  # the disallowed call is rejected, the third is not executed
     assert result.tool_calls_used == 2
-    assert result.status == "degraded"
-    assert result.failure["error_type"] == "BudgetExhausted"
-    assert len(model.calls) == 1
+    assert [entry["tool_name"] for entry in result.tool_log] == ["fitment_lookup", "customer_history"]
+    assert result.status == "completed"
+    assert model.calls[1]["tools"] == []  # budget used up, so the next turn has no tool schemas
 
 
-def test_budget_exhausted_degrades_before_another_model_call():
+def test_calls_after_the_budget_in_one_turn_get_a_tool_error_and_are_not_executed():
+    policy = AgentPolicy(max_tool_calls=2)
+    result, model, invoker = run_nonstandard(
+        [reply(tool_calls=[FJ40_FITMENT, FJ40_1979, FJ40_1980]), reply(FINAL_EMPTY)], policy=policy,
+    )
+
+    assert invoker.calls == ["fitment_lookup", "fitment_lookup"]
+    assert result.tool_calls_used == 2
+    assert result.status == "completed"
+    # system, user, assistant tool calls, one tool message per call (the third is a budget error),
+    # and the final-turn note that the budget is used up.
+    assert model.calls[1]["messages"] == 7
+
+
+def test_budget_exhaustion_gives_the_model_one_final_turn_without_tools():
     policy = AgentPolicy(max_tool_calls=3)
-    script = [reply(tool_calls=[FJ40_FITMENT]) for _ in range(3)]
+    script = [reply(tool_calls=[FJ40_FITMENT]), reply(tool_calls=[FJ40_1979]), reply(tool_calls=[FJ40_1980]),
+              reply(FINAL_BP)]
+    result, model, invoker = run_nonstandard(script, policy=policy)
+
+    assert result.status == "completed"
+    assert result.result["main_part"] == "BP-FJ40-78"
+    assert invoker.calls == ["fitment_lookup"] * 3
+    assert result.tool_calls_used == 3
+    assert model.calls[-1]["tools"] == []
+    assert last_reason(result, "agent_model") == "budget_exhausted"
+    assert path(result)[-1] == ("agent_model", "finalize")
+
+
+def test_final_turn_that_requests_a_tool_degrades_without_executing_it():
+    policy = AgentPolicy(max_tool_calls=2)
+    script = [reply(tool_calls=[FJ40_FITMENT]), reply(tool_calls=[FJ40_1979]),
+              reply(tool_calls=[FJ40_1980])]
     result, model, invoker = run_nonstandard(script, policy=policy)
 
     assert result.status == "degraded"
-    assert result.failure == {
-        "node": "agent_model", "error_type": "BudgetExhausted",
-        "message": "tool call budget of 3 is used up",
-    }
-    assert invoker.calls == ["fitment_lookup"] * 3
-    assert len(model.calls) == 3
-    assert last_reason(result, "degrade") == "budget_exhausted"
-    assert path(result)[-1] == ("agent_model", "degrade")
+    assert result.failure["error_type"] == "OutputValidationError"
+    assert invoker.calls == ["fitment_lookup", "fitment_lookup"]  # the request on the final turn is not run
+    assert model.calls[-1]["tools"] == []
+    assert last_reason(result, "degrade") == "output_validation_failed"
+
+
+def test_repeat_of_an_earlier_call_returns_the_stored_result_and_is_not_counted():
+    seen = []
+
+    def second_turn(messages, tools, timeout_s):
+        seen.append(tool_outputs(messages, "fitment_lookup"))
+        return reply(tool_calls=[FJ40_FITMENT])  # the same call again
+
+    def final_turn(messages, tools, timeout_s):
+        seen.append(tool_outputs(messages, "fitment_lookup"))
+        return reply(FINAL_BP)
+
+    result, model, invoker = run_nonstandard(
+        [reply(tool_calls=[FJ40_FITMENT]), second_turn, final_turn],
+    )
+
+    assert result.status == "completed"
+    assert invoker.calls == ["fitment_lookup"]  # executed once
+    assert result.tool_calls_used == 1
+    assert len(seen[0]) == 1  # the second turn sees the first result
+    # The final turn sees the first result and the repeat's reply, which is the same stored result.
+    assert len(seen[1]) == 2 and seen[1][0] == seen[1][1]
+    assert result.tool_log[0]["tool_name"] == "fitment_lookup"
+    assert len(result.tool_log) == 1
+    # A turn of repeats only makes the next turn a final turn, so the loop ends.
+    assert model.calls[2]["tools"] == []
+
+
+def test_repeats_only_turn_forces_the_final_turn_and_can_still_finish():
+    result, model, invoker = run_nonstandard(
+        [reply(tool_calls=[FJ40_FITMENT]), reply(tool_calls=[FJ40_FITMENT]), reply(FINAL_BP)],
+    )
+
+    assert result.status == "completed"
+    assert invoker.calls == ["fitment_lookup"]
+    assert result.tool_calls_used == 1
+    assert last_reason(result, "agent_model") == "repeats_only"
+    assert model.calls[2]["tools"] == []
 
 
 def test_tool_timeout_is_returned_to_the_model():

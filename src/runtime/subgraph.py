@@ -4,10 +4,14 @@ Nodes and edges:
 
     agent_model --(tool calls, budget left, time left)--> tool_exec --> agent_model
     agent_model --(final output passes validation)------> finalize --> END
-    agent_model --(model failed, budget used, run timed out, output invalid)--> degrade
-    tool_exec   --(run timed out, budget used)-----------> degrade
+    agent_model --(model failed, run timed out, output invalid)--> degrade
+    tool_exec   --(run timed out)-----------------------> degrade
     degrade     --(template result)----------------------> END           status: degraded
     degrade     --(no template result)-------------------> takeover --> END   status: waiting_takeover
+
+When the tool call budget is used up, or a turn asks only for repeats of earlier calls, the next
+agent_model call is the final turn: it is sent without tool schemas. If that reply asks for a tool
+anyway, the output is invalid and the run degrades.
 
 The degrade step for analysis_report (Requirement 6.2) does not call the model. It calls
 customer_history, sales_analysis and report_generation through invoke_tool, the same invoker the
@@ -19,8 +23,10 @@ takeover with the reason in the transition.
 Every node entry appends one transition {from, to, reason, at} to the run's
 transitions list. The reason is the one the previous node gave for leaving.
 
-A tool call counts toward the budget when it is attempted, including calls that are
-rejected for not being allowed or for bad arguments. A rejected call is never executed.
+A tool call counts toward the budget when it is executed or rejected (not allowed, or bad
+arguments). A rejected call is never executed. A call with the same tool and arguments as an earlier
+successful call returns that earlier result and does not count. A call after the budget is used up is
+not executed; the model gets a tool error for it.
 
 A tool call that exceeds its own timeout is returned to the model as an error. A timeout
 caused by the run deadline sends the run to degrade. The worker thread of a timed-out
@@ -55,6 +61,13 @@ STATUS_TAKEOVER = "waiting_takeover"
 
 _TIMED_OUT = object()
 
+# Sent as an extra user message on the final turn, which has no tool schemas.
+FINAL_TURN_NOTE = "工具调用次数已用完，不能再调用工具。请根据已有的工具结果，直接给出最终回复。"
+
+
+def _call_key(name: str, args: dict[str, Any]) -> str:
+    return name + " " + json.dumps(args, sort_keys=True, ensure_ascii=False)
+
 
 class AgentSubState(TypedDict, total=False):
     task_type: str
@@ -65,6 +78,8 @@ class AgentSubState(TypedDict, total=False):
     messages: list[dict[str, Any]]
     pending_calls: list[dict[str, Any]]
     tool_calls_used: int
+    call_cache: dict[str, ToolResult]  # key: tool name and arguments; value: earlier successful result
+    forced_final: bool  # the next model call is the final turn (no tool schemas)
     tool_results: list[ToolResult]
     tool_log: list[dict[str, Any]]
     model_calls: list[dict[str, Any]]
@@ -210,10 +225,13 @@ def build_agent_graph(
         if clock() >= state["deadline"]:
             return {**update, **_to_degrade(state, "agent_model", "RunDeadlineExceeded",
                                             "run timeout reached before a model call", "total_timeout")}
-        if state["tool_calls_used"] >= policy.max_tool_calls:
-            return {**update, **_to_degrade(state, "agent_model", "BudgetExhausted",
-                                            f"tool call budget of {policy.max_tool_calls} is used up",
-                                            "budget_exhausted")}
+        # The final turn is the one after the budget is used up, or after a turn of repeats only.
+        # It is sent without tool schemas, so the model can only answer from the results it has.
+        final_turn = state["tool_calls_used"] >= policy.max_tool_calls or state.get("forced_final", False)
+        offered_tools = [] if final_turn else tools
+        request_messages = list(state["messages"])
+        if final_turn:
+            request_messages.append({"role": "user", "content": FINAL_TURN_NOTE})
 
         attempts: list[dict[str, Any]] = []
 
@@ -251,7 +269,7 @@ def build_agent_graph(
         model_name = getattr(model, "model_name", "unknown")
         try:
             reply = complete_with_retry(
-                model, state["messages"], tools, policy,
+                model, request_messages, offered_tools, policy,
                 deadline=state["deadline"], clock=clock, sleep=sleep, on_attempt=record,
             )
         except RunDeadlineExceeded as exc:
@@ -268,6 +286,11 @@ def build_agent_graph(
             return {**update, "model_calls": model_calls,
                     **_to_degrade(state, "agent_model", "RunDeadlineExceeded",
                                   "run timeout reached while waiting for the model", "total_timeout")}
+        if final_turn and reply.tool_calls:
+            return {**update, "model_calls": model_calls,
+                    **_to_degrade(state, "agent_model", "OutputValidationError",
+                                  "model requested a tool on the final turn, after the tool calls were used up",
+                                  "output_validation_failed")}
         if reply.tool_calls:
             assistant_message = {
                 "role": "assistant",
@@ -294,9 +317,11 @@ def build_agent_graph(
     def tool_exec(state: AgentSubState) -> dict[str, Any]:
         update = _base(state, "tool_exec")
         used = state["tool_calls_used"]
+        used_before = used
         messages = list(state["messages"])
         tool_results = list(state.get("tool_results", []))
         tool_log = list(state.get("tool_log", []))
+        call_cache = dict(state.get("call_cache", {}))
         stop: Optional[tuple[str, str, str]] = None
 
         for call in state["pending_calls"]:
@@ -305,28 +330,46 @@ def build_agent_graph(
             if remaining <= 0:
                 stop = ("RunDeadlineExceeded", "run timeout reached before a tool call", "total_timeout")
                 break
+
+            args, error = None, None
+            key: Optional[str] = None
+            if name in allowed:
+                args, error = _parse_and_validate(name, call["arguments"])
+                if error is None:
+                    key = _call_key(name, args or {})
+
+            if key is not None and key in call_cache:
+                # A repeat of an earlier successful call: return that result. It is not executed or counted.
+                outcome = call_cache[key]
+                tracer.tool_reused(node="tool_exec", tool=name,
+                                   args_summary=summarize_arguments(call["arguments"]))
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": _tool_message(outcome)})
+                continue
+
             if used >= policy.max_tool_calls:
-                stop = ("BudgetExhausted", f"tool call budget of {policy.max_tool_calls} is used up",
-                        "budget_exhausted")
-                break
+                # Budget used up: the call is not executed and not counted. The model still gets a reply for it.
+                outcome = ToolResult.failure(name, "BudgetExhausted",
+                                             "tool call budget is used up; this call was not executed")
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": _tool_message(outcome)})
+                continue
             used += 1  # counted when attempted, including rejected calls
 
             started = time.monotonic()
             if name not in allowed:
                 outcome = ToolResult.failure(name, "ToolNotAllowed", f"tool {name} is not allowed for this task")
+            elif error is not None:
+                outcome = ToolResult.failure(name, "ValidationError", error)
             else:
-                args, error = _parse_and_validate(name, call["arguments"])
-                if error is not None:
-                    outcome = ToolResult.failure(name, "ValidationError", error)
+                timeout_s = min(policy.tool_timeout_s, remaining)
+                returned = _invoke_with_timeout(invoke_tool, name, args or {}, timeout_s)
+                if returned is _TIMED_OUT:
+                    outcome = ToolResult.failure(name, "ToolTimeout", f"no result within {timeout_s:.1f}s")
+                    if remaining < policy.tool_timeout_s:
+                        stop = ("RunDeadlineExceeded", "run timeout during a tool call", "total_timeout")
                 else:
-                    timeout_s = min(policy.tool_timeout_s, remaining)
-                    returned = _invoke_with_timeout(invoke_tool, name, args or {}, timeout_s)
-                    if returned is _TIMED_OUT:
-                        outcome = ToolResult.failure(name, "ToolTimeout", f"no result within {timeout_s:.1f}s")
-                        if remaining < policy.tool_timeout_s:
-                            stop = ("RunDeadlineExceeded", "run timeout during a tool call", "total_timeout")
-                    else:
-                        outcome = returned
+                    outcome = returned
+                    if outcome.ok and key is not None:
+                        call_cache[key] = outcome
 
             tool_results.append(outcome)
             duration_ms = round((time.monotonic() - started) * 1000, 1)
@@ -345,10 +388,16 @@ def build_agent_graph(
             if stop is not None:
                 break
 
-        common = {**update, "messages": messages, "tool_results": tool_results,
-                  "tool_log": tool_log, "tool_calls_used": used, "pending_calls": []}
+        # A turn that counted no call (only repeats) makes the next turn the final turn, so the loop ends.
+        common = {**update, "messages": messages, "tool_results": tool_results, "tool_log": tool_log,
+                  "tool_calls_used": used, "pending_calls": [], "call_cache": call_cache,
+                  "forced_final": used == used_before}
         if stop is not None:
             return {**common, **_to_degrade(state, "tool_exec", *stop)}
+        if used >= policy.max_tool_calls:
+            return {**common, "reason": "budget_exhausted", "next_step": "agent_model"}
+        if used == used_before:
+            return {**common, "reason": "repeats_only", "next_step": "agent_model"}
         return {**common, "reason": "tool_results_appended", "next_step": "agent_model"}
 
     def finalize(state: AgentSubState) -> dict[str, Any]:
@@ -496,6 +545,8 @@ def run_agent(
         "messages": list(messages),
         "pending_calls": [],
         "tool_calls_used": 0,
+        "call_cache": {},
+        "forced_final": False,
         "tool_results": [],
         "tool_log": [],
         "model_calls": [],

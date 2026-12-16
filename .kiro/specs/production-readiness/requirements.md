@@ -53,12 +53,14 @@
 
 #### Acceptance Criteria
 
-1. THE Agent_Subgraph SHALL 包含模型调用节点、工具执行节点和结束节点，并通过条件边决定下一步：有工具调用则进入工具执行节点，模型给出最终结果则进入结束节点，预算用尽或超时则进入降级节点。
+1. THE Agent_Subgraph SHALL 包含模型调用节点、工具执行节点和结束节点，并通过条件边决定下一步：有工具调用则进入工具执行节点，模型给出最终结果则进入结束节点，超时或最终回合失败则进入降级节点。
 2. THE Agent_Subgraph SHALL 只能调用所属 Task_Type 的允许工具列表中的工具：非标改装复核允许 fitment_lookup、install_rules_lookup、modification_lookup、manual_search；客户分析与报告允许 customer_history、sales_analysis、report_generation。
-3. THE Agent_Subgraph SHALL 限制每次运行的工具调用次数（默认 5 次，可配置）、单次工具调用超时（10 秒）和整次运行超时（45 秒）。
+3. THE Agent_Subgraph SHALL 限制每次运行实际执行的工具调用次数（默认 6 次，可配置；4 个计划调用加 2 次余量）、单次工具调用超时（10 秒）和整次运行超时（45 秒）。工具调用次数只限制工具执行，不限制最终回合。
 4. WHEN 工具参数不符合输入 Schema，THE Agent_Subgraph SHALL 不执行该工具，将校验错误返回模型，并计入调用次数。
 5. THE Agent_Subgraph 的最终输出 SHALL 通过输出 Schema 校验；校验失败视为一次模型失败。
 6. THE 系统 SHALL 记录 Agent_Subgraph 的每次状态迁移，包括从哪个节点到哪个节点、原因和时间。
+7. WHEN 模型请求的工具与一次已成功执行的调用的工具名和参数完全相同，THE Agent_Subgraph SHALL 不再执行该工具，而是把已有结果返回模型，且该请求不计入工具调用次数。若一个回合的工具请求全部是重复调用，THE Agent_Subgraph SHALL 把下一次模型调用作为最终回合（不携带工具 Schema），使循环必然结束。
+8. WHEN 工具调用次数已用尽，THE Agent_Subgraph SHALL 发起一次不携带工具 Schema 的模型调用，让模型只根据已有工具结果给出最终输出。若该回合中模型仍请求工具，THE Agent_Subgraph SHALL 将其视为输出未通过校验。
 
 ### Requirement 3: 业务工具
 
@@ -101,7 +103,7 @@
 #### Acceptance Criteria
 
 1. THE 大模型调用 SHALL 设置 30 秒超时；超时或服务端 5xx 错误 SHALL 最多重试 2 次，使用指数退避。
-2. WHEN Agent_Subgraph 因模型失败、工具失败、超时、预算用尽或输出校验失败而无法完成，THE 系统 SHALL 进入降级节点：使用确定性模板生成结果（非标改装复核降级为带"需人工复核"说明的技师工单；客户分析降级为只含确定性指标的报告），并在追踪中记录失败节点与原因。
+2. WHEN Agent_Subgraph 因模型失败、工具失败、超时或输出校验失败（包括工具预算用尽后的最终回合）而无法完成，THE 系统 SHALL 进入降级节点：使用确定性模板生成结果（非标改装复核降级为带"需人工复核"说明的技师工单；客户分析降级为只含确定性指标的报告），并在追踪中记录失败节点与原因。
 3. IF 降级结果仍无法生成，THEN THE 系统 SHALL 创建 Takeover_Task，记录原始询盘、失败原因和当前状态，并把运行状态设为 `waiting_takeover`。
 4. THE Takeover_Task SHALL 可以通过 API 查询和关闭，关闭时记录处理人与处理说明。
 5. THE 系统 SHALL NOT 在任何失败情况下返回没有依据的报价或结论。

@@ -60,6 +60,10 @@ NOT_APPLICABLE_EXTRACTION = "不适用"
 # 客户分析（analysis_report）不在 STATUS_BY_ROUTE 中：它的终态由 Agent 运行结果决定（AnalysisAgentEntryNode）。
 # 期望终态写为 completed，依据见 eval/expected_cases_v2.md 的说明 3。
 ANALYSIS_EXPECTED_STATUS = "completed"
+# Agent run statuses (src/runtime/subgraph.py). A degraded or takeover run is not a completion (task 8.9).
+AGENT_COMPLETED = "completed"
+AGENT_DEGRADED = "degraded"
+AGENT_TAKEOVER = "waiting_takeover"
 
 
 def expected_status_for(route: str) -> str:
@@ -164,6 +168,16 @@ def run_case(case: EvalCase, runtime: AgentRuntime, *, real_model: bool) -> Dict
         allowlist = allowed_tools_for(case.expected_task_type)
         tool_selection = metrics.tool_selection_correct(case.expected_tools, called, allowlist)
 
+    # A run that used the agent counts as complete only when the agent completed. A degraded or
+    # takeover agent run is not a completion, even if the workflow ended in the expected status.
+    agent_status = agent.get("status")
+    agent_completed = agent_status in (None, AGENT_COMPLETED)
+    task_completed = state.get("status") == expected_status and agent_completed
+    if agent_status in (AGENT_DEGRADED, AGENT_TAKEOVER):
+        completion = agent_status
+    else:
+        completion = "completed" if task_completed else "not_completed"
+
     return {
         "id": case.id,
         "category": case.category,
@@ -178,7 +192,9 @@ def run_case(case: EvalCase, runtime: AgentRuntime, *, real_model: bool) -> Dict
         "route_label_correct": state.get("route_decision") == case.phase1_route,
         "expected_status": expected_status,
         "actual_status": state.get("status"),
-        "task_completed": state.get("status") == expected_status,
+        "agent_status": agent_status,
+        "completion": completion,
+        "task_completed": task_completed,
         "expected_tools": list(case.expected_tools) if case.expected_tools is not None else None,
         "called_tools": called,
         "tool_selection_correct": tool_selection,
@@ -198,8 +214,11 @@ def _mismatches(row: Dict[str, Any]) -> List[Dict[str, Any]]:
         found.append({"id": row["id"], "check": "route_label",
                       "expected": row["phase1_route"], "actual": row["actual_route"]})
     if not row["task_completed"]:
+        actual = row["actual_status"]
+        if row.get("agent_status") not in (None, AGENT_COMPLETED):
+            actual = f"{actual} (agent {row['agent_status']})"
         found.append({"id": row["id"], "check": "task_completion",
-                      "expected": row["expected_status"], "actual": row["actual_status"]})
+                      "expected": row["expected_status"], "actual": actual})
     if row["tool_selection_correct"] is False:
         found.append({"id": row["id"], "check": "tool_selection",
                       "expected": row["expected_tools"], "actual": row["called_tools"]})
@@ -244,8 +263,16 @@ def summarize(
         },
         "task_completion_rate": {
             "definition": "actual terminal status equals STATUS_BY_ROUTE[expected route] "
-                          "(analysis_report: ANALYSIS_EXPECTED_STATUS)",
+                          "(analysis_report: ANALYSIS_EXPECTED_STATUS), and the agent run, if any, completed. "
+                          "A degraded or takeover agent run is not a completion",
             **metrics.accuracy([row["task_completed"] for row in rows]),
+        },
+        "agent_outcomes": {
+            "definition": "cases that ran an agent, by the agent's final status; N is the number of such cases",
+            "n": sum(1 for row in rows if row.get("agent_status")),
+            "completed": sum(1 for row in rows if row.get("agent_status") == AGENT_COMPLETED),
+            "degraded": sum(1 for row in rows if row.get("agent_status") == AGENT_DEGRADED),
+            "waiting_takeover": sum(1 for row in rows if row.get("agent_status") == AGENT_TAKEOVER),
         },
         "tool_selection_accuracy": {
             "definition": "cases with expected tools: every expected tool was called and no tool outside the "
@@ -310,6 +337,7 @@ def run_evaluation(cases: Sequence[EvalCase] = PHASE1_CASES, *, real_model: bool
         "run_name": f"{run_mode}-{started.strftime('%Y%m%dT%H%M%SZ')}",
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
+        "completion_token_limit": get_config().llm.max_tokens,
     }
     summary = summarize(
         rows,
